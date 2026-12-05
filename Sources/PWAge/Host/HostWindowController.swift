@@ -18,6 +18,7 @@ final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUI
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.inactiveSchedulingPolicy = .none
         config.preferences.isElementFullscreenEnabled = true
+        config.preferences.setFeature("PreferPageRenderingUpdatesNear60FPSEnabled", enabled: false)
 
         self.webView = WKWebView(frame: .zero, configuration: config)
 
@@ -387,5 +388,19 @@ final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUI
         } else {
             completionHandler(panel.runModal() == .OK ? panel.urls : nil)
         }
+    }
+}
+
+private extension WKPreferences {
+    func setFeature(_ key: String, enabled: Bool) {
+        let list = NSSelectorFromString("_features")
+        guard WKPreferences.responds(to: list) else { return }
+        let features = WKPreferences.perform(list)?.takeUnretainedValue() as? [NSObject] ?? []
+        guard let feature = features.first(where: { $0.value(forKey: "key") as? String == key }) else { return }
+        let selector = NSSelectorFromString("_setEnabled:forFeature:")
+        guard responds(to: selector) else { return }
+        // perform(_:with:with:) would pass the Bool as an object pointer, which WebKit reads as YES.
+        typealias SetEnabled = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
+        unsafeBitCast(method(for: selector), to: SetEnabled.self)(self, selector, enabled, feature)
     }
 }
