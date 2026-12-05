@@ -8,14 +8,19 @@
 
 ---
 
-PWAge installs web apps on macOS as standalone, frameless apps built on `WKWebView`. Each one gets its own Dock icon, Cmd+Tab entry, Spotlight result, and storage.
+PWAge is a minimal macOS host for web apps. It shows only the app's content, so a web app runs like a native, near full-screen app with nothing around it to distract.
 
-It is not a browser. There are no tabs, no address bar, and no extensions.
+Every app PWAge installs runs with:
+
+- No browser extensions.
+- No tabs, address bar, or other browser controls.
+- No window borders, title bar, or traffic lights. Window controls live in the macOS menu bar.
+- No manifest or service worker needed to install a site.
+- No bundled browser engine. Pages run on the system `WKWebView`.
 
 ## Features
 
-- **Standalone apps**: every install is a real `.app` bundle in `~/Applications/PWAgeApps/` with its own bundle ID and icon.
-- **Frameless windows**: no title bar or traffic lights, with window controls in the macOS menu bar.
+- **Standalone apps**: every install is a real `.app` bundle in `~/Applications/PWAgeApps/` with its own bundle ID and icon, so it shows up in the Dock, Cmd+Tab, and Spotlight.
 - **Isolated storage**: each app keeps its own cookies, logins, and site data.
 - **Link routing**: new-tab links, `window.open`, and Cmd+click open in the default browser.
 - **Out-of-scope links**: same-tab links that leave the app either show an in-app bar or open in the default browser, chosen per app.
