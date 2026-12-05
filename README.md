@@ -25,7 +25,7 @@ It is not a browser. There are no tabs, no address bar, and no extensions.
 
 ## Install
 
-Download `PWAge.zip` from the [latest release](https://github.com/tanq16/pwage/releases/tag/latest), unzip it, and move `PWAge.app` to `/Applications`. It needs macOS 14 or later.
+Download `PWAge.zip` from the [latest release](https://github.com/tanq16/pwage/releases/tag/latest), unzip it, and move `PWAge.app` to `/Applications`. The release build runs on Apple Silicon with macOS 14 or later.
 
 The app is ad-hoc signed and not notarized, so clear the quarantine flag before the first launch:
 
