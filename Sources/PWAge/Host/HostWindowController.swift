@@ -293,7 +293,9 @@ final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUI
         completionHandler: @escaping (URL?) -> Void
     ) {
         let downloadsDir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first!
-        var destination = downloadsDir.appendingPathComponent(suggestedFilename)
+        let baseName = URL(fileURLWithPath: suggestedFilename).lastPathComponent
+        let safeFilename = (baseName.isEmpty || baseName == "." || baseName == "..") ? "download" : baseName
+        var destination = downloadsDir.appendingPathComponent(safeFilename)
         let ext = destination.pathExtension
         let stem = destination.deletingPathExtension().lastPathComponent
         var counter = 1

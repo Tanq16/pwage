@@ -15,15 +15,16 @@ final class AppRegistry {
         decoder.dateDecodingStrategy = .iso8601
     }
 
-    func loadAll() -> [PWAApp] {
-        guard let data = try? Data(contentsOf: AppPaths.registryFile) else {
+    func loadAll() throws -> [PWAApp] {
+        guard FileManager.default.fileExists(atPath: AppPaths.registryFile.path) else {
             return []
         }
-        return (try? decoder.decode([PWAApp].self, from: data)) ?? []
+        let data = try Data(contentsOf: AppPaths.registryFile)
+        return try decoder.decode([PWAApp].self, from: data)
     }
 
     func find(id: UUID) -> PWAApp? {
-        loadAll().first { $0.id == id }
+        (try? loadAll())?.first { $0.id == id }
     }
 
     func saveAll(_ apps: [PWAApp]) throws {
@@ -36,7 +37,7 @@ final class AppRegistry {
     }
 
     func upsert(_ app: PWAApp) throws {
-        var apps = loadAll()
+        var apps = try loadAll()
         if let index = apps.firstIndex(where: { $0.id == app.id }) {
             apps[index] = app
         } else {
@@ -46,7 +47,7 @@ final class AppRegistry {
     }
 
     func remove(id: UUID) throws {
-        var apps = loadAll()
+        var apps = try loadAll()
         apps.removeAll { $0.id == id }
         try saveAll(apps)
     }

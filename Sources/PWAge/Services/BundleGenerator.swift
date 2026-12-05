@@ -3,11 +3,14 @@ import Foundation
 
 enum BundleGeneratorError: LocalizedError {
     case missingExecutable
+    case codesignFailed(Int32)
 
     var errorDescription: String? {
         switch self {
         case .missingExecutable:
             return "Unable to locate the PWAge executable to build the app bundle."
+        case .codesignFailed(let status):
+            return "codesign failed with exit status \(status)."
         }
     }
 }
@@ -25,7 +28,7 @@ enum BundleGenerator {
     static func uniqueBundleName(for name: String, excluding id: UUID? = nil) -> String {
         let base = sanitizeBundleName(name)
         let existing = Set(
-            AppRegistry.shared.loadAll()
+            ((try? AppRegistry.shared.loadAll()) ?? [])
                 .filter { $0.id != id }
                 .map { $0.bundleName.lowercased() }
         )
@@ -47,19 +50,17 @@ enum BundleGenerator {
         let fm = FileManager.default
         try fm.createDirectory(at: AppPaths.appsDirectory, withIntermediateDirectories: true)
 
-        if let previous = previousBundleURL, previous != app.bundleURL, fm.fileExists(atPath: previous.path) {
-            try? fm.removeItem(at: previous)
-        }
-
         let bundleURL = app.bundleURL
-        let contentsURL = bundleURL.appendingPathComponent("Contents", isDirectory: true)
-        let macOSURL = contentsURL.appendingPathComponent("MacOS", isDirectory: true)
-        let resourcesURL = contentsURL.appendingPathComponent("Resources", isDirectory: true)
-
-        let existingIconURL = resourcesURL.appendingPathComponent("AppIcon.icns")
+        let iconSourceBundle = previousBundleURL ?? bundleURL
+        let existingIconURL = iconSourceBundle
+            .appendingPathComponent("Contents/Resources/AppIcon.icns", isDirectory: false)
         let preservedIcon = (iconImage == nil && fm.fileExists(atPath: existingIconURL.path))
             ? try? Data(contentsOf: existingIconURL)
             : nil
+
+        let contentsURL = bundleURL.appendingPathComponent("Contents", isDirectory: true)
+        let macOSURL = contentsURL.appendingPathComponent("MacOS", isDirectory: true)
+        let resourcesURL = contentsURL.appendingPathComponent("Resources", isDirectory: true)
 
         try fm.createDirectory(at: macOSURL, withIntermediateDirectories: true)
         try fm.createDirectory(at: resourcesURL, withIntermediateDirectories: true)
@@ -110,8 +111,12 @@ enum BundleGenerator {
             try IconBuilder.writeICNS(from: nil, fallbackName: app.name, to: destIconURL)
         }
 
-        codesignAdHoc(bundleURL: bundleURL)
+        try codesignAdHoc(bundleURL: bundleURL)
         try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: bundleURL.path)
+
+        if let previous = previousBundleURL, previous != bundleURL, fm.fileExists(atPath: previous.path) {
+            try fm.removeItem(at: previous)
+        }
     }
 
     static func removeBundle(for app: PWAApp) throws {
@@ -121,13 +126,16 @@ enum BundleGenerator {
         }
     }
 
-    private static func codesignAdHoc(bundleURL: URL) {
+    private static func codesignAdHoc(bundleURL: URL) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
         process.arguments = ["--force", "--sign", "-", bundleURL.path]
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
-        try? process.run()
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
         process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw BundleGeneratorError.codesignFailed(process.terminationStatus)
+        }
     }
 }

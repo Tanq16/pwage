@@ -41,8 +41,8 @@ struct PWAApp: Codable, Identifiable, Equatable {
            host == scopeHost,
            normalizedPort(url) == normalizedPort(scopeURL) {
             let scopePath = normalizedScopePath(scopeURL.path)
-            let targetPath = url.path.isEmpty ? "/" : url.path
-            if scopePath == "/" || targetPath == scopePath || targetPath.hasPrefix(scopePath) {
+            let targetPath = normalizedScopePath(url.path)
+            if scopePath == "/" || targetPath.hasPrefix(scopePath) {
                 return true
             }
         }

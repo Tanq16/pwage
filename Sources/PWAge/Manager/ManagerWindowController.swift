@@ -1,6 +1,6 @@
 import AppKit
 
-final class ManagerWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+final class ManagerWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
     private var apps: [PWAApp] = []
     private var editSheetController: EditAppSheetController?
 
@@ -37,9 +37,6 @@ final class ManagerWindowController: NSWindowController, NSTableViewDataSource, 
         guard let contentView = window?.contentView else { return }
 
         urlField.placeholderString = "https://example.com"
-        urlField.delegate = self
-        urlField.target = self
-        urlField.action = #selector(installTapped)
         urlField.bezelStyle = .roundedBezel
 
         installButton.target = self
@@ -131,14 +128,19 @@ final class ManagerWindowController: NSWindowController, NSTableViewDataSource, 
     }
 
     private func reloadApps() {
-        apps = AppRegistry.shared.loadAll().sorted {
-            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        do {
+            apps = try AppRegistry.shared.loadAll().sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
+            if statusLabel.stringValue.isEmpty {
+                statusLabel.stringValue = "Apps are installed in \(AppPaths.appsDirectory.path)"
+            }
+        } catch {
+            apps = []
+            statusLabel.stringValue = "Failed to read apps.json: \(error.localizedDescription)"
         }
         tableView.reloadData()
         updateActionButtons()
-        if statusLabel.stringValue.isEmpty {
-            statusLabel.stringValue = "Apps are installed in \(AppPaths.appsDirectory.path)"
-        }
     }
 
     private func selectedApp() -> PWAApp? {

@@ -1,6 +1,17 @@
 import AppKit
 import Foundation
 
+enum IconBuilderError: LocalizedError {
+    case iconutilFailed(Int32)
+
+    var errorDescription: String? {
+        switch self {
+        case .iconutilFailed(let status):
+            return "iconutil failed with exit status \(status)."
+        }
+    }
+}
+
 enum IconBuilder {
     private static let iconSpecs: [(name: String, pixels: Int)] = [
         ("icon_16x16.png", 16),
@@ -30,8 +41,13 @@ enum IconBuilder {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
         process.arguments = ["-c", "icns", tempDir.path, "-o", destination.path]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
         try process.run()
         process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw IconBuilderError.iconutilFailed(process.terminationStatus)
+        }
     }
 
     static func renderMonogramIcon(for name: String) -> NSImage {
