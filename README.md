@@ -75,7 +75,7 @@ Shortcuts inside an installed app:
 ## Notes
 
 - **Updating PWAge**: each installed app carries a copy of the PWAge binary from when it was saved. After updating PWAge, open Edit and Save on each app to refresh its copy.
-- **Uninstalling an app**: Uninstall removes the bundle and its manager entry. The app's cookies and site data stay on disk.
+- **Uninstalling an app**: Uninstall removes the bundle, its manager entry, and its cookies and site data.
 - **Inspecting an app**: open Safari's Develop menu, then pick the app under your Mac's name. The inspector opens in its own Safari window.
 - **Downloads**: files go to `~/Downloads`, and a name that already exists gets a numbered suffix.
 - **Unsupported**: popup-based OAuth logins, browser extensions, and Find in Page.

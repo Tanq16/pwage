@@ -10,11 +10,14 @@ struct FetchedAppMetadata {
 
 enum ManifestFetchError: LocalizedError {
     case invalidURL
+    case unreachable(URL, Error)
 
     var errorDescription: String? {
         switch self {
         case .invalidURL:
             return "Enter a valid http or https URL."
+        case .unreachable(let url, let error):
+            return "Could not load \(url.absoluteString): \(error.localizedDescription)"
         }
     }
 }
@@ -96,16 +99,17 @@ enum ManifestFetcher {
         let fallbackName = defaultName(for: inputURL)
         let originURL = origin(of: inputURL)
 
-        var resolvedURL = inputURL
-        var html = ""
-        if let (data, response) = try? await session.data(from: inputURL) {
-            if let finalURL = response.url {
-                resolvedURL = finalURL
-            }
-            html = String(data: data, encoding: .utf8)
-                ?? String(data: data, encoding: .isoLatin1)
-                ?? ""
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(from: inputURL)
+        } catch {
+            throw ManifestFetchError.unreachable(inputURL, error)
         }
+        let resolvedURL = response.url ?? inputURL
+        let html = String(data: data, encoding: .utf8)
+            ?? String(data: data, encoding: .isoLatin1)
+            ?? ""
 
         var name = extractTitle(from: html) ?? fallbackName
         var startURL = resolvedURL
