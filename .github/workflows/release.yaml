@@ -1,0 +1,35 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build app
+        run: make build
+
+      - name: Package app
+        run: ditto -c -k --keepParent build/PWAge.app PWAge.zip
+
+      - name: Replace latest release
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest PWAge.zip \
+            --title "Latest" \
+            --notes "PWAge built from ${{ github.sha }}" \
+            --target ${{ github.sha }}
+        env:
+          GH_TOKEN: ${{ github.token }}
