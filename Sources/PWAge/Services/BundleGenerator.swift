@@ -78,7 +78,7 @@ enum BundleGenerator {
             "CFBundleDisplayName": app.name,
             "CFBundleExecutable": "PWAge",
             "CFBundleIconFile": "AppIcon",
-            "CFBundleIdentifier": "com.pwage.app.\(app.id.uuidString.lowercased())",
+            "CFBundleIdentifier": app.bundleIdentifier,
             "CFBundleInfoDictionaryVersion": "6.0",
             "CFBundleName": app.name,
             "CFBundlePackageType": "APPL",
@@ -119,10 +119,10 @@ enum BundleGenerator {
         }
     }
 
-    static func removeBundle(for app: PWAApp) throws {
+    static func removeApp(_ app: PWAApp) throws {
         let fm = FileManager.default
-        if fm.fileExists(atPath: app.bundleURL.path) {
-            try fm.removeItem(at: app.bundleURL)
+        for url in [app.bundleURL, app.webDataURL] where fm.fileExists(atPath: url.path) {
+            try fm.removeItem(at: url)
         }
     }
 

@@ -206,7 +206,12 @@ final class ManagerWindowController: NSWindowController, NSTableViewDataSource, 
     @objc private func openSelectedTapped() {
         guard let app = selectedApp() else { return }
         if !FileManager.default.fileExists(atPath: app.bundleURL.path) {
-            try? BundleGenerator.createOrUpdateBundle(for: app, iconImage: nil)
+            do {
+                try BundleGenerator.createOrUpdateBundle(for: app, iconImage: nil)
+            } catch {
+                statusLabel.stringValue = "Launch failed: \(error.localizedDescription)"
+                return
+            }
         }
         let config = NSWorkspace.OpenConfiguration()
         NSWorkspace.shared.openApplication(at: app.bundleURL, configuration: config) { [weak self] _, error in
@@ -246,7 +251,7 @@ final class ManagerWindowController: NSWindowController, NSTableViewDataSource, 
     @objc private func uninstallSelectedTapped() {
         guard let app = selectedApp() else { return }
         do {
-            try BundleGenerator.removeBundle(for: app)
+            try BundleGenerator.removeApp(app)
             try AppRegistry.shared.remove(id: app.id)
             reloadApps()
             statusLabel.stringValue = "Removed \(app.name)"

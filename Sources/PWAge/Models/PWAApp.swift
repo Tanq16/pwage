@@ -28,6 +28,15 @@ struct PWAApp: Codable, Identifiable, Equatable {
         AppPaths.appsDirectory.appendingPathComponent("\(bundleName).app", isDirectory: true)
     }
 
+    var bundleIdentifier: String {
+        "com.pwage.app.\(id.uuidString.lowercased())"
+    }
+
+    var webDataURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/WebKit/\(bundleIdentifier)", isDirectory: true)
+    }
+
     func isInScope(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
             return false
@@ -55,7 +64,7 @@ struct PWAApp: Codable, Identifiable, Equatable {
                 if host == suffix || host.hasSuffix(entry) {
                     return true
                 }
-            } else if host == entry || host.hasSuffix("." + entry) {
+            } else if host == entry {
                 return true
             }
         }

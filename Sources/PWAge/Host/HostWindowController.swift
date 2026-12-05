@@ -18,7 +18,6 @@ final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUI
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.inactiveSchedulingPolicy = .none
         config.preferences.isElementFullscreenEnabled = true
-        config.preferences.setValue(true, forKey: "developerExtrasEnabled")
 
         self.webView = WKWebView(frame: .zero, configuration: config)
 
@@ -99,6 +98,7 @@ final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUI
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = false
+        webView.isInspectable = true
 
         urlObservation = webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
             Task { @MainActor in
