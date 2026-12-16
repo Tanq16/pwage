@@ -1,11 +1,27 @@
 const { session } = require('electron');
+const { isInScope } = require('./scope');
 
 const TIMEOUT_MS = 15000;
+const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_MANIFEST_ICONS = 5;
 
 const fetcher = () => session.fromPartition('pwage-fetch');
 
 function request(url) {
   return fetcher().fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store' });
+}
+
+async function readBody(response) {
+  if (Number(response.headers.get('content-length')) > MAX_BYTES) throw new Error('response is too large');
+  if (!response.body) return Buffer.alloc(0);
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.byteLength;
+    if (size > MAX_BYTES) throw new Error('response is too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 function prefersHTTP(raw) {
@@ -20,7 +36,7 @@ function prefersHTTP(raw) {
 function normalizeInputURL(raw) {
   const trimmed = String(raw ?? '').trim();
   if (!trimmed) return null;
-  const withScheme = trimmed.includes('://') ? trimmed : `${prefersHTTP(trimmed) ? 'http' : 'https'}://${trimmed}`;
+  const withScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(trimmed) ? trimmed : `${prefersHTTP(trimmed) ? 'http' : 'https'}://${trimmed}`;
   try {
     const url = new URL(withScheme);
     return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname ? url.href : null;
@@ -33,7 +49,8 @@ const origin = (raw) => `${new URL(raw).origin}/`;
 
 function resolve(href, base) {
   try {
-    return new URL(href, base).href;
+    const url = new URL(href, base);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
   } catch {
     return null;
   }
@@ -82,7 +99,7 @@ function iconScore(icon) {
 async function readManifest(href) {
   try {
     const response = await request(href);
-    return response.ok ? await response.json() : null;
+    return response.ok ? JSON.parse((await readBody(response)).toString('utf8')) : null;
   } catch {
     return null;
   }
@@ -96,13 +113,13 @@ async function fetchMetadata(raw) {
   let html;
   try {
     response = await request(input);
-    html = await response.text();
+    html = (await readBody(response)).toString('utf8');
   } catch (err) {
     throw new Error(`Could not load ${input}: ${err.message}`);
   }
   const resolved = response.url || input;
 
-  const meta = { name: extractTitle(html) ?? defaultName(input), startURL: resolved, scopeURL: origin(resolved), iconURLs: [] };
+  const meta = { name: (response.ok && extractTitle(html)) || defaultName(input), startURL: resolved, scopeURL: origin(resolved), iconURLs: [] };
 
   const manifestHref = linkHref(html, 'manifest');
   const manifestURL = manifestHref && resolve(manifestHref, resolved);
@@ -110,14 +127,13 @@ async function fetchMetadata(raw) {
   if (manifest && typeof manifest === 'object') {
     const name = String(manifest.short_name ?? manifest.name ?? '').trim();
     if (name) meta.name = name;
-    if (typeof manifest.start_url === 'string') meta.startURL = resolve(manifest.start_url, manifestURL) ?? meta.startURL;
-    meta.scopeURL = (typeof manifest.scope === 'string' && resolve(manifest.scope, manifestURL)) || origin(meta.startURL);
+    const start = typeof manifest.start_url === 'string' && resolve(manifest.start_url, manifestURL);
+    if (start && new URL(start).origin === new URL(resolved).origin) meta.startURL = start;
+    const scope = typeof manifest.scope === 'string' && resolve(manifest.scope, manifestURL);
+    meta.scopeURL = scope && isInScope({ scopeURL: scope, allowedHosts: [] }, meta.startURL) ? scope : origin(meta.startURL);
     if (Array.isArray(manifest.icons)) {
       const icons = manifest.icons.filter((icon) => typeof icon?.src === 'string').sort((a, b) => iconScore(b) - iconScore(a));
-      for (const icon of icons) {
-        const url = resolve(icon.src, manifestURL);
-        if (url) meta.iconURLs.push(url);
-      }
+      meta.iconURLs.push(...icons.map((icon) => resolve(icon.src, manifestURL)).filter(Boolean).slice(0, MAX_MANIFEST_ICONS));
     }
   }
 
@@ -131,20 +147,22 @@ async function fetchMetadata(raw) {
   return meta;
 }
 
-async function fetchImages(urls) {
-  const images = [];
-  for (const url of urls) {
-    try {
-      const response = await request(url);
-      if (!response.ok) continue;
-      const bytes = Buffer.from(await response.arrayBuffer());
-      if (!bytes.length) continue;
-      const declared = (response.headers.get('content-type') ?? '').split(';')[0].trim();
-      const svg = declared.includes('svg') || bytes.subarray(0, 256).toString('utf8').trimStart().startsWith('<');
-      images.push(`data:${svg ? 'image/svg+xml' : declared || 'application/octet-stream'};base64,${bytes.toString('base64')}`);
-    } catch {}
+async function fetchImage(url) {
+  try {
+    const response = await request(url);
+    if (!response.ok) return null;
+    const bytes = await readBody(response);
+    if (!bytes.length) return null;
+    const declared = (response.headers.get('content-type') ?? '').split(';')[0].trim();
+    const svg = declared.includes('svg') || bytes.subarray(0, 256).toString('utf8').trimStart().startsWith('<');
+    return `data:${svg ? 'image/svg+xml' : declared || 'application/octet-stream'};base64,${bytes.toString('base64')}`;
+  } catch {
+    return null;
   }
-  return images;
+}
+
+async function fetchImages(urls) {
+  return (await Promise.all(urls.map(fetchImage))).filter(Boolean);
 }
 
 module.exports = { normalizeInputURL, fetchMetadata, fetchImages };
