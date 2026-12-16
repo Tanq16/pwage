@@ -1,8 +1,3 @@
-const prefs = {
-    get: (k) => localStorage.getItem(`pwage.${k}`) !== 'off',
-    set: (k, on) => { try { localStorage.setItem(`pwage.${k}`, on ? 'on' : 'off'); } catch {} },
-};
-
 const BEHAVIORS = [
     { value: 'bar', label: 'Show bar in app', icon: 'panel-top' },
     { value: 'browser', label: 'Open in default browser', icon: 'external-link' },
@@ -153,16 +148,8 @@ prefsHost.innerHTML = ui.iconButton('mouse-pointer-2', { tip: 'Pointer', action:
 ui.icons(document.querySelector('header'));
 
 ui.on('pointer-prefs', (b) => {
-    const pop = ui.popover.open(b, `<div class="flex flex-col">
-        ${ui.switch({ name: 'pref-cursor', label: 'Custom cursor', hint: 'Morphs over controls and fields', checked: ui.cursor.enabled })}
-        ${ui.switch({ name: 'pref-caret', label: 'Steady caret', hint: 'Thicker, never blinks', checked: ui.caret.enabled })}
-    </div>`, { align: 'end', width: 320 });
-    pop.addEventListener('ui-change', (e) => {
-        const [key, part] = { 'pref-cursor': ['cursor', ui.cursor], 'pref-caret': ['caret', ui.caret] }[e.detail.name] || [];
-        if (!part) return;
-        part.set(e.detail.value);
-        prefs.set(key, e.detail.value);
-    });
+    const pop = ui.popover.open(b, ui.switch({ name: 'drawn-pointer', label: 'Custom cursor and caret', checked: ui.cursor.drawn }), { align: 'end', width: 320 });
+    pop.addEventListener('ui-change', (e) => { if (e.detail.name === 'drawn-pointer') ui.cursor.set(e.detail.value); });
 });
 
 ui.initDelegation();
@@ -170,8 +157,6 @@ ui.tooltip.init();
 ui.initScrollObserver();
 ui.cursor.init();
 ui.caret.init();
-ui.cursor.set(prefs.get('cursor'));
-ui.caret.set(prefs.get('caret'));
 renderInstallButton(false);
 ui.icons(view);
 urlInput.focus();
