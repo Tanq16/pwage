@@ -102,7 +102,7 @@ electron: $(ELECTRON) ## Install the pinned Electron into node_modules
 
 $(ELECTRON): package.json package-lock.json
 	@npm ci --no-audit --no-fund --silent
-	@node node_modules/electron/install.js
+	@ELECTRON_GET_NO_PROGRESS=1 node node_modules/electron/install.js
 	@touch $(ELECTRON)
 
 build: assets verify-assets $(ELECTRON) ## Build build/PWAge.app
