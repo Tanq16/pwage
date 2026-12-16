@@ -1,6 +1,8 @@
 import AppKit
 import WebKit
 
+private let findMatchLimit = 1000
+
 final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     private let app: PWAApp
     private let webView: WKWebView
@@ -133,7 +135,7 @@ final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUI
         webView.setFindDelegate(findObserver)
         findObserver.onMatches = { [weak self] query, matches, index in
             guard let self, query == self.findBar.query else { return }
-            self.findBar.showMatches(matches, index: index)
+            self.findBar.showMatches(matches, index: index, limit: findMatchLimit)
         }
 
         urlObservation = webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
@@ -455,7 +457,9 @@ private extension HostWindowController {
         if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey) return;
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
         const target = e.composedPath()[0];
-        if (target.isContentEditable || target.matches?.('input, textarea, select')) return;
+        const nonText = ['checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file', 'image'];
+        if (target.isContentEditable || target instanceof HTMLTextAreaElement) return;
+        if (target instanceof HTMLInputElement && !nonText.includes(target.type)) return;
         e.preventDefault();
     });
     """
@@ -501,7 +505,7 @@ private extension WKWebView {
             options |= backwardsOption
         }
         typealias FindString = @convention(c) (AnyObject, Selector, NSString, UInt, UInt) -> Void
-        unsafeBitCast(method(for: selector), to: FindString.self)(self, selector, query as NSString, options, 1000)
+        unsafeBitCast(method(for: selector), to: FindString.self)(self, selector, query as NSString, options, UInt(findMatchLimit))
     }
 
     func hideFindUI() {

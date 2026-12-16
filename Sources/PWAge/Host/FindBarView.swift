@@ -28,9 +28,11 @@ final class FindBarView: NSVisualEffectView, NSSearchFieldDelegate {
         field.currentEditor()?.selectAll(nil)
     }
 
-    func showMatches(_ matches: Int, index: Int) {
+    func showMatches(_ matches: Int, index: Int, limit: Int) {
         if matches == 0 {
             countLabel.stringValue = "No results"
+        } else if matches > limit {
+            countLabel.stringValue = "More than \(limit) matches"
         } else if (0..<matches).contains(index) {
             countLabel.stringValue = "\(index + 1) of \(matches)"
         } else {
@@ -44,9 +46,7 @@ final class FindBarView: NSVisualEffectView, NSSearchFieldDelegate {
 
     private func setupUI() {
         field.placeholderString = "Find on page"
-        field.controlSize = .regular
         field.delegate = self
-        field.sendsSearchStringImmediately = true
         field.translatesAutoresizingMaskIntoConstraints = false
 
         countLabel.font = .systemFont(ofSize: 11)
