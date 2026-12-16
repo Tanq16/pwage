@@ -43,7 +43,7 @@ function row(app) {
             <p data-tip="${ui.esc(app.startURL)}" data-tip-truncate class="truncate font-mono text-xs text-overlay1">${ui.esc(app.startURL)}</p>
         </div>
         <span class="max-md:hidden">${ui.chip(behavior.label, { icon: behavior.icon })}</span>
-        <span class="flex shrink-0 items-center gap-0.5 ${ui.cls.reveal}">
+        <span class="flex shrink-0 items-center gap-0.5">
             ${ui.iconButton('pencil', { tip: 'Edit', size: 'sm', action: 'edit' })}
             ${ui.iconButton('refresh-cw', { tip: 'Reinstall with this version of PWAge', size: 'sm', action: 'reinstall' })}
             ${ui.iconButton('trash-2', { tip: 'Uninstall', size: 'sm', variant: 'danger', action: 'uninstall' })}
