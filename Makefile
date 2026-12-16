@@ -94,9 +94,8 @@ build: assets verify-assets $(ELECTRON) ## Build build/PWAge.app
 	@plutil -replace CFBundleIconFile -string AppIcon $(PLIST)
 	@plutil -replace CFBundleShortVersionString -string $(VERSION) $(PLIST)
 	@plutil -replace CFBundleVersion -string $(VERSION) $(PLIST)
-	@codesign --force --sign - "$(FRAMEWORK)" 2>/dev/null
-	@codesign --force --sign - $(APP_BUNDLE) 2>/dev/null
-	@codesign --verify --strict $(APP_BUNDLE)
+	@codesign --force --deep --sign - $(APP_BUNDLE) 2>/dev/null
+	@codesign --verify --strict --deep $(APP_BUNDLE)
 	@echo "$(GREEN)Built: $(APP_BUNDLE)$(NC)"
 
 run: build ## Build and open the manager
