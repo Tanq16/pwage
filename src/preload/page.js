@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 addEventListener('click', (event) => {
   const link = event.composedPath().find((node) => node instanceof HTMLAnchorElement || node instanceof HTMLAreaElement);
-  if (link?.href) ipcRenderer.send('page:click', link.href);
+  if (event.isTrusted && link?.href) ipcRenderer.send('page:click', link.href);
 }, true);
 
 contextBridge.executeInMainWorld({
