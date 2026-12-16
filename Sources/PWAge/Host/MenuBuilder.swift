@@ -26,6 +26,11 @@ enum MenuBuilder {
         editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        if let hostController {
+            editMenu.addItem(.separator())
+            let findItem = editMenu.addItem(withTitle: "Find…", action: #selector(HostWindowController.showFindBar(_:)), keyEquivalent: "f")
+            findItem.target = hostController
+        }
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
 
@@ -33,9 +38,9 @@ enum MenuBuilder {
             let viewMenuItem = NSMenuItem()
             let viewMenu = NSMenu(title: "View")
 
-            let backItem = viewMenu.addItem(withTitle: "Back", action: #selector(HostWindowController.goBack(_:)), keyEquivalent: "[")
+            let backItem = viewMenu.addItem(withTitle: "Back", action: #selector(HostWindowController.goBack(_:)), keyEquivalent: "")
             backItem.target = hostController
-            let forwardItem = viewMenu.addItem(withTitle: "Forward", action: #selector(HostWindowController.goForward(_:)), keyEquivalent: "]")
+            let forwardItem = viewMenu.addItem(withTitle: "Forward", action: #selector(HostWindowController.goForward(_:)), keyEquivalent: "")
             forwardItem.target = hostController
             let homeItem = viewMenu.addItem(withTitle: "Home", action: #selector(HostWindowController.goHome(_:)), keyEquivalent: "H")
             homeItem.target = hostController

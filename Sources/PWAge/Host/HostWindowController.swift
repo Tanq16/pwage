@@ -1,11 +1,16 @@
 import AppKit
 import WebKit
 
+private let findMatchLimit = 1000
+
 final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     private let app: PWAApp
     private let webView: WKWebView
     private let outsideBar = OutsideAppBarView()
     private var barHeightConstraint: NSLayoutConstraint!
+    private let findBar = FindBarView()
+    private var findBarHeightConstraint: NSLayoutConstraint!
+    private let findObserver = FindMatchesObserver()
     private var urlObservation: NSKeyValueObservation?
     private var lastInScopeURL: URL
 
@@ -16,9 +21,16 @@ final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUI
         let config = WKWebViewConfiguration()
         config.websiteDataStore = WKWebsiteDataStore(forIdentifier: app.id)
         config.mediaTypesRequiringUserActionForPlayback = []
+        config.allowsInlinePredictions = false
         config.preferences.inactiveSchedulingPolicy = .none
         config.preferences.isElementFullscreenEnabled = true
         config.preferences.setFeature("PreferPageRenderingUpdatesNear60FPSEnabled", enabled: false)
+        config.preferences.setFeature("BackspaceKeyNavigationEnabled", enabled: false)
+        config.userContentController.addUserScript(WKUserScript(
+            source: Self.blockCommandArrowNavigationScript,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false
+        ))
 
         self.webView = WKWebView(frame: .zero, configuration: config)
 
@@ -74,12 +86,27 @@ final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUI
             self?.returnToApp()
         }
 
+        findBar.translatesAutoresizingMaskIntoConstraints = false
+        findBar.isHidden = true
+        findBar.onQueryChange = { [weak self] query in
+            self?.webView.collapseSelectionToStart()
+            self?.find(query, backwards: false)
+        }
+        findBar.onStep = { [weak self] query, backwards in
+            self?.find(query, backwards: backwards)
+        }
+        findBar.onClose = { [weak self] in
+            self?.closeFindBar()
+        }
+
         webView.translatesAutoresizingMaskIntoConstraints = false
 
         contentView.addSubview(outsideBar)
+        contentView.addSubview(findBar)
         contentView.addSubview(webView)
 
         barHeightConstraint = outsideBar.heightAnchor.constraint(equalToConstant: 0)
+        findBarHeightConstraint = findBar.heightAnchor.constraint(equalToConstant: 0)
 
         NSLayoutConstraint.activate([
             outsideBar.topAnchor.constraint(equalTo: contentView.topAnchor),
@@ -87,7 +114,12 @@ final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUI
             outsideBar.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             barHeightConstraint,
 
-            webView.topAnchor.constraint(equalTo: outsideBar.bottomAnchor),
+            findBar.topAnchor.constraint(equalTo: outsideBar.bottomAnchor),
+            findBar.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            findBar.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            findBarHeightConstraint,
+
+            webView.topAnchor.constraint(equalTo: findBar.bottomAnchor),
             webView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             webView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
@@ -100,6 +132,11 @@ final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUI
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = false
         webView.isInspectable = true
+        webView.setFindDelegate(findObserver)
+        findObserver.onMatches = { [weak self] query, matches, index in
+            guard let self, query == self.findBar.query else { return }
+            self.findBar.showMatches(matches, index: index, limit: findMatchLimit)
+        }
 
         urlObservation = webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
             Task { @MainActor in
@@ -140,6 +177,29 @@ final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUI
             }
         }
         webView.load(URLRequest(url: lastInScopeURL))
+    }
+
+    @objc func showFindBar(_ sender: Any?) {
+        findBar.isHidden = false
+        findBarHeightConstraint.constant = 36
+        findBar.focus()
+    }
+
+    private func closeFindBar() {
+        webView.hideFindUI()
+        findBar.clearMatches()
+        findBar.isHidden = true
+        findBarHeightConstraint.constant = 0
+        window?.makeFirstResponder(webView)
+    }
+
+    private func find(_ query: String, backwards: Bool) {
+        guard !query.isEmpty else {
+            webView.hideFindUI()
+            findBar.clearMatches()
+            return
+        }
+        webView.findInPage(query, backwards: backwards)
     }
 
     @objc func goBack(_ sender: Any?) {
@@ -388,6 +448,76 @@ final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUI
         } else {
             completionHandler(panel.runModal() == .OK ? panel.urls : nil)
         }
+    }
+}
+
+private extension HostWindowController {
+    static let blockCommandArrowNavigationScript = """
+    addEventListener('keydown', (e) => {
+        if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey) return;
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        const target = e.composedPath()[0];
+        const nonText = ['checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file', 'image'];
+        if (target.isContentEditable || target instanceof HTMLTextAreaElement) return;
+        if (target instanceof HTMLInputElement && !nonText.includes(target.type)) return;
+        e.preventDefault();
+    });
+    """
+}
+
+private final class FindMatchesObserver: NSObject {
+    var onMatches: ((String, Int, Int) -> Void)?
+
+    @objc(_webView:didFindMatches:forString:withMatchIndex:)
+    func webView(_ webView: WKWebView, didFindMatches matches: UInt, for string: String, withMatchIndex index: Int) {
+        onMatches?(string, Int(matches), index)
+    }
+
+    @objc(_webView:didFailToFindString:)
+    func webView(_ webView: WKWebView, didFailToFind string: String) {
+        onMatches?(string, 0, -1)
+    }
+}
+
+private extension WKWebView {
+    func setFindDelegate(_ delegate: NSObject) {
+        let selector = NSSelectorFromString("_setFindDelegate:")
+        guard responds(to: selector) else { return }
+        perform(selector, with: delegate)
+    }
+
+    func findInPage(_ query: String, backwards: Bool) {
+        let selector = NSSelectorFromString("_findString:options:maxCount:")
+        guard responds(to: selector) else {
+            let configuration = WKFindConfiguration()
+            configuration.backwards = backwards
+            find(query, configuration: configuration) { _ in }
+            return
+        }
+        let caseInsensitive: UInt = 1 << 0
+        let backwardsOption: UInt = 1 << 3
+        let wrapAround: UInt = 1 << 4
+        let showFindIndicator: UInt = 1 << 6
+        let showHighlight: UInt = 1 << 7
+        let determineMatchIndex: UInt = 1 << 9
+        var options = caseInsensitive | wrapAround | showFindIndicator | showHighlight | determineMatchIndex
+        if backwards {
+            options |= backwardsOption
+        }
+        typealias FindString = @convention(c) (AnyObject, Selector, NSString, UInt, UInt) -> Void
+        unsafeBitCast(method(for: selector), to: FindString.self)(self, selector, query as NSString, options, UInt(findMatchLimit))
+    }
+
+    func hideFindUI() {
+        let selector = NSSelectorFromString("_hideFindUI")
+        if responds(to: selector) {
+            perform(selector)
+        }
+        evaluateJavaScript("getSelection().removeAllRanges()")
+    }
+
+    func collapseSelectionToStart() {
+        evaluateJavaScript("getSelection().rangeCount && getSelection().collapseToStart()")
     }
 }
 

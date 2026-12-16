@@ -11,6 +11,7 @@ final class ManagerWindowController: NSWindowController, NSTableViewDataSource, 
     private let statusLabel = NSTextField(labelWithString: "")
     private let openButton = NSButton(title: "Open", target: nil, action: nil)
     private let editButton = NSButton(title: "Edit", target: nil, action: nil)
+    private let reinstallButton = NSButton(title: "Reinstall", target: nil, action: nil)
     private let uninstallButton = NSButton(title: "Uninstall", target: nil, action: nil)
 
     init() {
@@ -79,6 +80,11 @@ final class ManagerWindowController: NSWindowController, NSTableViewDataSource, 
         editButton.action = #selector(editSelectedTapped)
         editButton.bezelStyle = .rounded
 
+        reinstallButton.target = self
+        reinstallButton.action = #selector(reinstallSelectedTapped)
+        reinstallButton.bezelStyle = .rounded
+        reinstallButton.toolTip = "Rebuild the app with this version of PWAge, keeping its settings and site data"
+
         uninstallButton.target = self
         uninstallButton.action = #selector(uninstallSelectedTapped)
         uninstallButton.bezelStyle = .rounded
@@ -90,7 +96,7 @@ final class ManagerWindowController: NSWindowController, NSTableViewDataSource, 
         )
         folderButton.bezelStyle = .rounded
 
-        let bottomBar = NSStackView(views: [openButton, editButton, uninstallButton, NSView(), folderButton])
+        let bottomBar = NSStackView(views: [openButton, editButton, reinstallButton, uninstallButton, NSView(), folderButton])
         bottomBar.translatesAutoresizingMaskIntoConstraints = false
         bottomBar.orientation = .horizontal
         bottomBar.spacing = 8
@@ -153,6 +159,7 @@ final class ManagerWindowController: NSWindowController, NSTableViewDataSource, 
         let hasSelection = selectedApp() != nil
         openButton.isEnabled = hasSelection
         editButton.isEnabled = hasSelection
+        reinstallButton.isEnabled = hasSelection
         uninstallButton.isEnabled = hasSelection
     }
 
@@ -245,6 +252,20 @@ final class ManagerWindowController: NSWindowController, NSTableViewDataSource, 
             parentWindow.beginSheet(sheetWindow) { [weak self] _ in
                 self?.editSheetController = nil
             }
+        }
+    }
+
+    @objc private func reinstallSelectedTapped() {
+        guard let app = selectedApp() else { return }
+        do {
+            try BundleGenerator.createOrUpdateBundle(for: app, iconImage: nil)
+            reloadApps()
+            let running = !NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleIdentifier).isEmpty
+            statusLabel.stringValue = running
+                ? "Reinstalled \(app.name). Quit and reopen it to use the new version."
+                : "Reinstalled \(app.name)"
+        } catch {
+            statusLabel.stringValue = "Reinstall failed: \(error.localizedDescription)"
         }
     }
 
