@@ -13,11 +13,6 @@ function readBundledRecord() {
 }
 
 function resolveRecord() {
-  const flag = process.argv.indexOf('--app-id');
-  if (flag >= 0 && process.argv[flag + 1]) {
-    const found = registry.find(process.argv[flag + 1]);
-    if (found) return found;
-  }
   const bundled = readBundledRecord();
   return bundled && (registry.find(bundled.id) ?? bundled);
 }

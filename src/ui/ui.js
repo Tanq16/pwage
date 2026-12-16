@@ -1,12 +1,38 @@
 const ui = {
     actions: {},
+    selectOptions: {},
+    loaded: {},
 
     esc(value) {
         return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     },
 
     icons(root = document) {
-        lucide.createIcons({ root });
+        root.querySelectorAll('i[data-icon]').forEach((i) => {
+            const svg = ICONS[i.dataset.icon];
+            if (!svg) return console.warn(`icon ${i.dataset.icon} is missing from the Makefile's icon lists`);
+            const t = document.createElement('template');
+            t.innerHTML = svg;
+            const el = t.content.firstElementChild;
+            for (const { name, value } of i.attributes) if (name !== 'data-icon') el.setAttribute(name, value);
+            el.setAttribute('aria-hidden', 'true');
+            i.replaceWith(el);
+        });
+    },
+
+    load(...files) {
+        return Promise.all(files.map((src) => (ui.loaded[src] ??= new Promise((resolve, reject) => {
+            const tag = src.endsWith('.css')
+                ? Object.assign(document.createElement('link'), { rel: 'stylesheet', href: src })
+                : Object.assign(document.createElement('script'), { src });
+            tag.onload = resolve;
+            tag.onerror = () => {
+                delete ui.loaded[src];
+                tag.remove();
+                reject(new Error(`${src} did not load`));
+            };
+            document.head.append(tag);
+        }))));
     },
 
     on(name, fn) {
@@ -16,10 +42,15 @@ const ui = {
     cls: {
         input: 'w-full rounded-2xl bg-surface0 px-4 py-2.5 text-sm text-text placeholder:text-overlay0 outline-none transition-shadow focus:ring-2 focus:ring-mauve/40 aria-[invalid=true]:ring-2 aria-[invalid=true]:ring-red/50 pointer-coarse:text-[16px]',
         label: 'text-xs font-medium uppercase tracking-wide text-overlay1',
+        group: 'px-3 pt-4 pb-1 text-[11px] font-medium uppercase tracking-wider text-overlay0',
         panel: 'rounded-3xl bg-mantle',
+        well: 'rounded-2xl bg-base',
+        tile: 'rounded-2xl bg-surface0/50',
+        row: 'rounded-2xl transition-colors hover:bg-surface0/50',
         focus: 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mauve/40',
+        count: 'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[11px] tabular-nums',
         rowText: 'truncate pointer-coarse:whitespace-normal pointer-coarse:wrap-break-word',
-        reveal: 'opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100 max-md:opacity-100',
+        reveal: 'opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100 pointer-coarse:opacity-100 max-md:opacity-100',
     },
 
     tone: {
@@ -38,11 +69,11 @@ const ui = {
         };
         const sizes = { sm: 'h-8 px-3 text-xs gap-1.5', md: 'h-10 px-4 text-sm gap-2', lg: 'h-12 px-6 text-sm gap-2' };
         const iconSize = size === 'sm' ? 'size-3.5' : 'size-4';
-        const i = (name, extra = '') => `<i data-lucide="${name}" class="${iconSize} shrink-0 ${extra}"></i>`;
-        const labelHtml = collapse ? `<span data-label class="max-sm:hidden">${ui.esc(label)}</span>` : `<span>${ui.esc(label)}</span>`;
+        const i = (name, extra = '') => `<i data-icon="${name}" class="${iconSize} shrink-0 ${extra}"></i>`;
+        const labelHtml = collapse ? `<span data-label class="folded:hidden">${ui.esc(label)}</span>` : `<span>${ui.esc(label)}</span>`;
         const tipText = tip || (collapse ? label : '');
         const tipAttrs = `data-tip="${ui.esc(tipText)}" ${tip ? '' : 'data-tip-collapse'}`;
-        const btn = `<button type="${type}" ${tipText && !disabled ? tipAttrs : ''} class="inline-flex shrink-0 items-center justify-center rounded-full font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${ui.cls.focus} ${collapse ? `${{ sm: 'max-sm:w-8', md: 'max-sm:w-10', lg: 'max-sm:w-12' }[size]} max-sm:px-0` : ''} ${variants[variant]} ${sizes[size]}" ${action ? `data-action="${action}"` : ''} ${disabled ? 'disabled' : ''} ${attrs}>${icon ? i(icon, spin ? 'animate-spin' : '') : ''}${labelHtml}${iconRight ? i(iconRight, '-mr-1 opacity-70') : ''}</button>`;
+        const btn = `<button type="${type}" ${tipText && !disabled ? tipAttrs : ''} class="inline-flex shrink-0 items-center justify-center rounded-full font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${ui.cls.focus} ${collapse ? `${{ sm: 'folded:w-8', md: 'folded:w-10', lg: 'folded:w-12' }[size]} folded:px-0` : ''} ${variants[variant]} ${sizes[size]}" ${action ? `data-action="${action}"` : ''} ${disabled ? 'disabled' : ''} ${attrs}>${icon ? i(icon, spin ? 'animate-spin' : '') : ''}${labelHtml}${iconRight ? i(iconRight, '-mr-1 opacity-70') : ''}</button>`;
         return disabled && tipText ? `<span ${tipAttrs} class="inline-flex">${btn}</span>` : btn;
     },
 
@@ -55,16 +86,41 @@ const ui = {
             danger: 'text-red hover:bg-red/15',
         };
         const sizes = { sm: 'size-8', md: 'size-10' };
-        const btn = `<button type="button" aria-label="${ui.esc(tip)}" ${disabled ? '' : `data-tip="${ui.esc(tip)}"`} ${pressed === undefined ? '' : `aria-pressed="${pressed}"`} class="inline-flex shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${ui.cls.focus} ${variants[variant]} ${sizes[size]}" ${action ? `data-action="${action}"` : ''} ${disabled ? 'disabled' : ''} ${attrs}><i data-lucide="${icon}" class="size-4 ${spin ? 'animate-spin' : ''}"></i></button>`;
+        const btn = `<button type="button" aria-label="${ui.esc(tip)}" ${disabled ? '' : `data-tip="${ui.esc(tip)}"`} ${pressed === undefined ? '' : `aria-pressed="${pressed}"`} class="inline-flex shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${ui.cls.focus} ${variants[variant]} ${sizes[size]}" ${action ? `data-action="${action}"` : ''} ${disabled ? 'disabled' : ''} ${attrs}><i data-icon="${icon}" class="size-4 ${spin ? 'animate-spin' : ''}"></i></button>`;
         return disabled ? `<span data-tip="${ui.esc(tip)}" class="inline-flex">${btn}</span>` : btn;
     },
 
-    chip(text, { tone = 'neutral', icon, mono = false, tip = '' } = {}) {
-        return `<span ${tip ? `data-tip="${ui.esc(tip)}"` : ''} class="inline-flex max-w-full items-center gap-1.5 rounded-full select-none pr-2.5 pl-2.5 py-1 text-xs font-medium ${ui.tone.chip(tone)} ${mono ? 'font-mono' : ''}">${icon ? `<i data-lucide="${icon}" class="size-3 shrink-0"></i>` : ''}<span class="truncate">${ui.esc(text)}</span></span>`;
+    chip(text, { tone = 'neutral', icon, mono = false, tip = '', remove } = {}) {
+        return `<span ${tip ? `data-tip="${ui.esc(tip)}"` : ''} class="inline-flex max-w-full items-center gap-1.5 rounded-full select-none ${remove ? 'pr-1' : 'pr-2.5'} pl-2.5 py-1 text-xs font-medium ${ui.tone.chip(tone)} ${mono ? 'font-mono' : ''}">${icon ? `<i data-icon="${icon}" class="size-3 shrink-0"></i>` : ''}<span class="truncate">${ui.esc(text)}</span>${remove ? `<button type="button" aria-label="Remove ${ui.esc(text)}" data-action="${remove}" data-value="${ui.esc(text)}" class="-my-0.5 grid size-5 place-items-center rounded-full opacity-70 hover:bg-current/15 hover:opacity-100"><i data-icon="x" class="size-3"></i></button>` : ''}</span>`;
+    },
+
+    count(n, tone = 'neutral') {
+        return `<span class="${ui.cls.count} ${ui.tone.chip(tone)}">${n}</span>`;
+    },
+
+    dot(tone = 'overlay0', { pulse = false } = {}) {
+        return `<span class="size-2 shrink-0 rounded-full bg-${tone} ${pulse ? 'animate-pulse' : ''}"></span>`;
+    },
+
+    status(label, tone = 'neutral', { pulse = false } = {}) {
+        return `<span class="inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-xs font-medium ${ui.tone.chip(tone)}">${ui.dot(tone === 'neutral' ? 'overlay0' : tone, { pulse })}${ui.esc(label)}</span>`;
+    },
+
+    kbd(keys) {
+        return keys.map((k) => `<kbd class="inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-surface1 px-1 font-mono text-[11px] text-subtext1">${ui.esc(k)}</kbd>`).join('');
+    },
+
+    tile(icon, tone = 'mauve', size = 'md') {
+        const s = { sm: 'size-8 rounded-xl [&_svg]:size-4', md: 'size-10 rounded-2xl [&_svg]:size-5', lg: 'size-14 rounded-2xl [&_svg]:size-6' }[size];
+        return `<span class="flex ${s} shrink-0 items-center justify-center ${ui.tone.chip(tone)}"><i data-icon="${icon}"></i></span>`;
     },
 
     avatar(name, tone = 'mauve', size = 'size-8 text-sm') {
         return `<span class="inline-flex ${size} shrink-0 items-center justify-center rounded-full font-display font-semibold ${ui.tone.chip(tone)}">${ui.esc(String(name).charAt(0).toUpperCase())}</span>`;
+    },
+
+    spinner(cls = 'size-4') {
+        return `<i data-icon="loader-circle" class="${cls} animate-spin"></i>`;
     },
 
     field(label, control, { hint = '', group = false } = {}) {
@@ -72,52 +128,10 @@ const ui = {
         return `<${tag} ${group ? `role="group" aria-label="${ui.esc(label)}"` : ''} class="flex min-w-0 flex-col gap-1.5"><span class="${ui.cls.label} px-1">${ui.esc(label)}</span>${control}${hint ? `<span class="px-1 text-xs text-overlay1">${hint}</span>` : ''}</${tag}>`;
     },
 
-    input({ name, value = '', placeholder = '', type = 'text', icon, mono = false, attrs = '' }) {
-        const base = `<input type="${type}" name="${ui.esc(name)}" data-name="${ui.esc(name)}" value="${ui.esc(value)}" placeholder="${ui.esc(placeholder)}" spellcheck="false" autocomplete="off" class="${ui.cls.input} ${icon ? 'pl-10' : ''} ${mono ? 'font-mono' : ''}" ${attrs}>`;
-        if (!icon) return base;
-        return `<span class="relative flex"><i data-lucide="${icon}" class="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-overlay1"></i>${base}</span>`;
-    },
-
-    invalid(input, message = '') {
-        const field = input.closest('label, [role="group"]');
-        field.querySelector('[data-error]')?.remove();
-        input.setAttribute('aria-invalid', String(Boolean(message)));
-        if (message) field.insertAdjacentHTML('beforeend', `<span data-error class="px-1 text-xs text-red">${ui.esc(message)}</span>`);
-    },
-
-    tracks: {
-        panel: { track: 'bg-surface0', on: 'aria-checked:bg-surface1', count: 'bg-surface1' },
-        ground: { track: 'bg-mantle', on: 'aria-checked:bg-surface0', count: 'bg-surface0' },
-    },
-
-    segmented({ name, value, options, full = false, ground = false }) {
-        const fill = ui.tracks[ground ? 'ground' : 'panel'];
-        const track = full ? 'flex w-full' : 'inline-flex max-w-full overflow-x-auto';
-        return `<span role="radiogroup" data-ui="radiogroup" data-name="${ui.esc(name)}" data-value="${ui.esc(value)}" class="${track} items-center gap-1 rounded-full ${fill.track} p-1">
-            ${options.map((o) => {
-                const on = o.value === value;
-                return `<button type="button" role="radio" data-ui="radio" data-value="${ui.esc(o.value)}" aria-checked="${on}" tabindex="${on ? 0 : -1}" class="group flex ${full ? 'flex-1' : ''} items-center justify-center gap-2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium text-overlay1 transition-colors hover:text-text ${fill.on} aria-checked:text-text ${ui.cls.focus}">${o.icon ? `<i data-lucide="${o.icon}" class="size-4 group-aria-checked:text-mauve"></i>` : ''}<span>${ui.esc(o.label)}</span></button>`;
-            }).join('')}
-        </span>`;
-    },
-
-    switch({ name, label, hint = '', checked = false, disabled = false }) {
-        return `<button type="button" role="switch" data-ui="switch" data-name="${ui.esc(name)}" aria-checked="${checked}" ${disabled ? 'disabled' : ''} class="group flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-surface0/50 disabled:cursor-not-allowed disabled:opacity-50 ${ui.cls.focus}">
-            <span class="min-w-0 flex-1"><span class="block text-sm text-text">${ui.esc(label)}</span>${hint ? `<span class="block text-xs text-overlay1">${ui.esc(hint)}</span>` : ''}</span>
-            <span class="flex h-6 w-11 shrink-0 items-center rounded-full bg-surface1 p-0.5 transition-colors group-aria-checked:bg-mauve"><span class="size-5 rounded-full bg-text transition-transform group-aria-checked:translate-x-5 group-aria-checked:bg-crust"></span></span>
-        </button>`;
-    },
-
-    empty({ icon, title, hint = '', action = '', fill = true }) {
-        return `<div class="flex ${fill ? 'h-full' : ''} min-h-40 flex-col items-center justify-center gap-3 p-6 text-center">
-            <span class="flex size-12 items-center justify-center rounded-full bg-surface0 text-overlay1"><i data-lucide="${icon}" class="size-5"></i></span>
-            <p class="font-display text-[16px] text-text">${ui.esc(title)}</p>
-            ${hint ? `<p class="max-w-sm text-sm text-overlay1">${hint}</p>` : ''}
-            ${action}
-        </div>`;
-    },
-
     initDelegation() {
+        // WebKit bug 138816: iOS applies :active on touch only when a touchstart listener exists.
+        document.addEventListener('touchstart', () => {}, { passive: true });
+
         document.addEventListener('click', (e) => {
             const control = e.target.closest('[data-ui]');
             if (control && !control.hasAttribute('disabled')) ui.handleControl(control, e);
@@ -139,6 +153,11 @@ const ui = {
                 if (top && top.dismissible) top.close();
                 return;
             }
+            if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.matches?.('[data-number] input')) {
+                e.preventDefault();
+                ui.stepNumber(e.target, e.key === 'ArrowUp' ? 1 : -1);
+                return;
+            }
             const control = e.target.closest?.('[data-ui="radio"]');
             if (control && ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key)) {
                 e.preventDefault();
@@ -151,6 +170,11 @@ const ui = {
         });
 
         document.addEventListener('input', (e) => {
+            if (e.target.matches('[data-number] input')) {
+                const [whole, ...frac] = e.target.value.replace(/[^\d.]/g, '').split('.');
+                const clean = `${/^\s*-/.test(e.target.value) ? '-' : ''}${whole}${frac.length ? `.${frac.join('')}` : ''}`;
+                if (clean !== e.target.value) e.target.value = clean;
+            }
             if (e.target.matches('input[data-name], textarea[data-name]')) ui.emit(e.target, e.target.value);
         });
 
@@ -161,9 +185,28 @@ const ui = {
             e.preventDefault();
             document.execCommand('insertText', false, pasted);
         });
+
+        document.addEventListener('pointerdown', (e) => {
+            const grip = e.target.closest('[data-ui="grip"]');
+            if (!grip) return;
+            const ta = grip.parentElement.querySelector('textarea');
+            e.preventDefault();
+            grip.setPointerCapture(e.pointerId);
+            const y0 = e.clientY;
+            const h0 = ta.offsetHeight;
+            const move = (ev) => { ta.style.height = `${Math.max(80, h0 + ev.clientY - y0)}px`; };
+            const up = () => {
+                grip.removeEventListener('pointermove', move);
+                grip.removeEventListener('pointerup', up);
+                grip.removeEventListener('pointercancel', up);
+            };
+            grip.addEventListener('pointermove', move);
+            grip.addEventListener('pointerup', up);
+            grip.addEventListener('pointercancel', up);
+        });
     },
 
-    handleControl(control) {
+    handleControl(control, e) {
         const kind = control.dataset.ui;
         if (kind === 'checkbox' || kind === 'switch') {
             const checked = control.getAttribute('aria-checked') !== 'true';
@@ -177,6 +220,26 @@ const ui = {
             });
             group.dataset.value = control.dataset.value;
             ui.emit(group, control.dataset.value);
+        } else if (kind === 'select') {
+            e.preventDefault();
+            ui.openSelect(control);
+        } else if (kind === 'date') {
+            e.preventDefault();
+            ui.openDate(control);
+        } else if (kind === 'time') {
+            e.preventDefault();
+            ui.openTime(control);
+        } else if (kind === 'file') {
+            control.nextElementSibling.click();
+        } else if (kind === 'step') {
+            ui.stepNumber(control.closest('[data-number]').querySelector('input'), Number(control.dataset.step));
+        } else if (kind === 'reveal') {
+            const input = control.closest('.relative').querySelector('input');
+            const show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+            control.innerHTML = `<i data-icon="${show ? 'eye-off' : 'eye'}" class="size-4"></i>`;
+            control.dataset.tip = show ? 'Hide' : 'Show';
+            ui.icons(control);
         }
     },
 
@@ -326,6 +389,12 @@ const ui = {
     modal: {
         stack: [],
 
+        drop(entry, onClose) {
+            ui.modal.stack.splice(ui.modal.stack.indexOf(entry), 1);
+            onClose?.();
+            document.dispatchEvent(new Event('ui-overlay-close'));
+        },
+
         open({ title, icon, tone = 'mauve', subtitle = '', body = '', footer = '', size = 'md', dismissible = true, onClose }) {
             ui.tooltip.hide();
             const sizes = { sm: 'md:max-w-md', md: 'md:max-w-2xl', lg: 'md:max-w-4xl', xl: 'md:max-w-6xl 3xl:max-w-[100rem]' };
@@ -334,7 +403,7 @@ const ui = {
             root.innerHTML = `
                 <section role="dialog" aria-modal="true" class="flex max-h-[92dvh] w-full flex-col rounded-t-3xl bg-mantle md:max-h-[86dvh] md:rounded-3xl ${sizes[size]} max-md:[animation:sheet-in_.2s_ease-out] md:[animation:pop-in_.15s_ease-out]">
                     <header class="flex shrink-0 items-center gap-3 px-5 pt-5 pb-3 md:px-6 md:pt-6">
-                        ${icon ? `<span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-${tone}/15 text-${tone}"><i data-lucide="${icon}" class="size-5"></i></span>` : ''}
+                        ${icon ? `<span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-${tone}/15 text-${tone}"><i data-icon="${icon}" class="size-5"></i></span>` : ''}
                         <div class="min-w-0 flex-1"><h2 class="truncate font-display text-lg font-medium text-text">${ui.esc(title)}</h2>${subtitle ? `<p class="truncate text-sm text-overlay1">${subtitle}</p>` : ''}</div>
                         ${dismissible ? ui.iconButton('x', { tip: 'Close', attrs: 'data-modal-close' }) : ''}
                     </header>
@@ -349,8 +418,7 @@ const ui = {
                     if (!root.isConnected) return;
                     ui.popover.close();
                     root.remove();
-                    ui.modal.stack.splice(ui.modal.stack.indexOf(entry), 1);
-                    onClose?.();
+                    ui.modal.drop(entry, onClose);
                 },
             };
             ui.modal.stack.push(entry);
@@ -362,6 +430,114 @@ const ui = {
             root.querySelector('[autofocus]')?.focus();
             return entry;
         },
+    },
+
+    toast(message, { tone = 'neutral', icon = 'info', timeout = 3500, action } = {}) {
+        let host = document.getElementById('toasts');
+        if (!host) {
+            host = document.createElement('div');
+            host.id = 'toasts';
+            host.className = 'pointer-events-none fixed inset-x-3 bottom-3 z-[80] flex flex-col items-center gap-2 md:inset-x-auto md:right-5 md:bottom-5 md:items-end';
+            ui.layer().appendChild(host);
+        }
+        const el = document.createElement('div');
+        el.className = `pointer-events-auto flex max-w-md items-center gap-3 rounded-full bg-surface0 py-2 pl-4 ${action ? 'pr-2' : 'pr-5'} min-h-11 text-sm text-text [animation:toast-in_.18s_ease-out]`;
+        el.innerHTML = `<i data-icon="${icon}" class="size-4 shrink-0 ${ui.tone.text(tone)}"></i><span class="min-w-0">${ui.esc(message)}</span>${action ? `<button type="button" class="ml-1 h-7 shrink-0 rounded-full px-3 text-xs font-medium text-mauve transition-colors hover:bg-surface1">${ui.esc(action.label)}</button>` : ''}`;
+        host.appendChild(el);
+        ui.icons(el);
+        const dismiss = () => {
+            el.style.transition = 'opacity .25s, transform .25s';
+            el.style.opacity = '0';
+            el.style.transform = 'translateY(8px)';
+            setTimeout(() => el.remove(), 260);
+        };
+        el.querySelector('button')?.addEventListener('click', () => { action.onClick?.(); dismiss(); });
+        setTimeout(dismiss, timeout);
+    },
+
+    async copy(text, button) {
+        try {
+            await navigator.clipboard.writeText(text);
+        } catch {
+            const ta = Object.assign(document.createElement('textarea'), { value: text });
+            ta.style.cssText = 'position:fixed;opacity:0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+        }
+        if (!button) return;
+        button.dataset.tipIdle ??= button.dataset.tip;
+        button.innerHTML = '<i data-icon="check" class="size-4 text-green"></i>';
+        button.dataset.tip = 'Copied';
+        ui.icons(button);
+        clearTimeout(button._copied);
+        button._copied = setTimeout(() => {
+            button.innerHTML = '<i data-icon="copy" class="size-4"></i>';
+            button.dataset.tip = button.dataset.tipIdle;
+            ui.icons(button);
+        }, 1500);
+    },
+
+    fuzzy(query, text) {
+        const q = query.toLowerCase().replace(/\s+/g, '');
+        const t = text.toLowerCase();
+        if (!q) return 0;
+        const direct = t.indexOf(q);
+        if (direct >= 0) return 1000 - direct;
+        let score = 0;
+        let ti = 0;
+        let streak = 0;
+        for (const c of q) {
+            const found = t.indexOf(c, ti);
+            if (found < 0) return -1;
+            streak = found === ti ? streak + 1 : 0;
+            score += 1 + streak * 2;
+            ti = found + 1;
+        }
+        return score;
+    },
+
+    media: {
+        mobile: () => matchMedia('(max-width: 767px)').matches,
+    },
+
+    input({ name, value = '', placeholder = '', type = 'text', icon, mono = false, autocomplete = 'off', attrs = '' }) {
+        const base = `<input type="${type}" name="${ui.esc(name)}" data-name="${ui.esc(name)}" value="${ui.esc(value)}" placeholder="${ui.esc(placeholder)}" spellcheck="false" autocomplete="${autocomplete}" class="${ui.cls.input} ${icon ? 'pl-10' : ''} ${type === 'password' ? 'pr-12' : ''} ${mono ? 'font-mono' : ''}" ${attrs}>`;
+        if (!icon && type !== 'password') return base;
+        return `<span class="relative flex">${icon ? `<i data-icon="${icon}" class="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-overlay1"></i>` : ''}${base}${type === 'password' ? `<span class="absolute inset-y-0 right-1 flex items-center">${ui.iconButton('eye', { tip: 'Show', size: 'sm', variant: 'inset', attrs: 'data-ui="reveal"' })}</span>` : ''}</span>`;
+    },
+
+    invalid(input, message = '') {
+        const field = input.closest('label, [role="group"]');
+        field.querySelector('[data-error]')?.remove();
+        input.setAttribute('aria-invalid', String(Boolean(message)));
+        if (message) field.insertAdjacentHTML('beforeend', `<span data-error class="px-1 text-xs text-red">${ui.esc(message)}</span>`);
+    },
+
+    tracks: {
+        panel: { track: 'bg-surface0', on: 'aria-checked:bg-surface1', count: 'bg-surface1' },
+        ground: { track: 'bg-mantle', on: 'aria-checked:bg-surface0', count: 'bg-surface0' },
+    },
+
+    segmented({ name, value, options, full = false, ground = false, vertical = false }) {
+        const fill = ui.tracks[ground ? 'ground' : 'panel'];
+        const track = vertical ? 'inline-flex flex-col' : full ? 'flex w-full' : 'inline-flex max-w-full overflow-x-auto';
+        return `<span role="radiogroup" data-ui="radiogroup" data-name="${ui.esc(name)}" data-value="${ui.esc(value)}" class="${track} items-center gap-1 rounded-full ${fill.track} p-1">
+            ${options.map((o) => {
+                const on = o.value === value;
+                const named = vertical || o.compact ? `aria-label="${ui.esc(o.label)}" ${o.disabled ? '' : `data-tip="${ui.esc(o.label)}"`} ${o.compact ? 'data-tip-collapse' : ''}` : '';
+                const radio = `<button type="button" role="radio" data-ui="radio" data-value="${ui.esc(o.value)}" aria-checked="${on}" tabindex="${on ? 0 : -1}" ${named} ${o.disabled ? 'disabled' : ''} class="group flex ${full ? 'flex-1' : ''} items-center justify-center gap-2 whitespace-nowrap rounded-full ${vertical ? 'size-8' : 'px-3.5 py-1.5'} text-sm font-medium text-overlay1 transition-colors hover:text-text ${fill.on} aria-checked:text-text disabled:cursor-not-allowed disabled:opacity-50 ${ui.cls.focus}">${o.icon ? `<i data-icon="${o.icon}" class="size-4 group-aria-checked:text-mauve"></i>` : ''}${vertical ? '' : `<span ${o.compact ? 'data-label' : ''} class="${o.icon && o.compact ? 'folded:hidden' : ''}">${ui.esc(o.label)}</span>`}${o.count !== undefined ? `<span class="${ui.cls.count} ${fill.count} text-subtext0 group-aria-checked:bg-mauve/15 group-aria-checked:text-mauve">${o.count}</span>` : ''}</button>`;
+                return vertical && o.disabled ? `<span data-tip="${ui.esc(o.label)}" class="inline-flex">${radio}</span>` : radio;
+            }).join('')}
+        </span>`;
+    },
+
+    switch({ name, label, hint = '', checked = false, disabled = false }) {
+        return `<button type="button" role="switch" data-ui="switch" data-name="${ui.esc(name)}" aria-checked="${checked}" ${disabled ? 'disabled' : ''} class="group flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-surface0/50 disabled:cursor-not-allowed disabled:opacity-50 ${ui.cls.focus}">
+            <span class="min-w-0 flex-1"><span class="block text-sm text-text">${ui.esc(label)}</span>${hint ? `<span class="block text-xs text-overlay1">${ui.esc(hint)}</span>` : ''}</span>
+            <span class="flex h-6 w-11 shrink-0 items-center rounded-full bg-surface1 p-0.5 transition-colors group-aria-checked:bg-mauve"><span class="size-5 rounded-full bg-text transition-transform group-aria-checked:translate-x-5 group-aria-checked:bg-crust"></span></span>
+        </button>`;
     },
 
     confirm({ title, message, confirmLabel = 'Confirm', danger = false, icon = 'circle-help' }) {
@@ -386,27 +562,27 @@ const ui = {
         });
     },
 
-    toast(message, { tone = 'neutral', icon = 'info', timeout = 3500, action } = {}) {
-        let host = document.getElementById('toasts');
-        if (!host) {
-            host = document.createElement('div');
-            host.id = 'toasts';
-            host.className = 'pointer-events-none fixed inset-x-3 bottom-3 z-[80] flex flex-col items-center gap-2 md:inset-x-auto md:right-5 md:bottom-5 md:items-end';
-            ui.layer().appendChild(host);
-        }
-        const el = document.createElement('div');
-        el.className = `pointer-events-auto flex max-w-md items-center gap-3 rounded-full bg-surface0 py-2 pl-4 ${action ? 'pr-2' : 'pr-5'} min-h-11 text-sm text-text [animation:toast-in_.18s_ease-out]`;
-        el.innerHTML = `<i data-lucide="${icon}" class="size-4 shrink-0 ${ui.tone.text(tone)}"></i><span class="min-w-0">${ui.esc(message)}</span>${action ? `<button type="button" class="ml-1 h-7 shrink-0 rounded-full px-3 text-xs font-medium text-mauve transition-colors hover:bg-surface1">${ui.esc(action.label)}</button>` : ''}`;
-        host.appendChild(el);
-        ui.icons(el);
-        const dismiss = () => {
-            el.style.transition = 'opacity .25s, transform .25s';
-            el.style.opacity = '0';
-            el.style.transform = 'translateY(8px)';
-            setTimeout(() => el.remove(), 260);
+    empty({ icon, title, hint = '', action = '', fill = true }) {
+        return `<div class="flex ${fill ? 'h-full' : ''} min-h-40 flex-col items-center justify-center gap-3 p-6 text-center">
+            <span class="flex size-12 items-center justify-center rounded-full bg-surface0 text-overlay1"><i data-icon="${icon}" class="size-5"></i></span>
+            <p class="font-display text-[16px] text-text">${ui.esc(title)}</p>
+            ${hint ? `<p class="max-w-sm text-sm text-overlay1">${hint}</p>` : ''}
+            ${action}
+        </div>`;
+    },
+
+    fitBar(bar) {
+        if (bar._fit) return;
+        bar._fit = true;
+        const fit = () => {
+            delete bar.dataset.tight;
+            const shown = [...bar.children].filter((c) => c.checkVisibility());
+            const [a, z] = [shown[0], shown.at(-1)];
+            if (shown.length > 1 && z.offsetTop >= a.offsetTop + a.offsetHeight) bar.dataset.tight = '';
         };
-        el.querySelector('button')?.addEventListener('click', () => { action.onClick?.(); dismiss(); });
-        setTimeout(dismiss, timeout);
+        new ResizeObserver(fit).observe(bar.parentElement);
+        bar.addEventListener('ui-change', fit);
+        document.fonts.ready.then(fit);
     },
 
     keyedAt: 0,
@@ -415,15 +591,22 @@ const ui = {
         document.addEventListener('keydown', (e) => {
             if (e.target === document.body) ui.keyedAt = performance.now();
         }, true);
-        const attach = (root) => {
-            if (root.matches?.('[data-scroll]')) ui.scrollbar(root);
-            root.querySelectorAll?.('[data-scroll]').forEach((el) => ui.scrollbar(el));
-        };
+        const each = (el) => (el.dataset.scroll === 'lane' ? ui.scrollbar(el) : el._scrollbar || ui.scrollSeen.observe(el));
+        const attach = (root) => [['[data-scroll]', each], ['[data-bar]', ui.fitBar]].forEach(([sel, fn]) => {
+            if (root.matches?.(sel)) fn(root);
+            root.querySelectorAll?.(sel).forEach(fn);
+        });
         attach(document.body);
         new MutationObserver((records) => {
             for (const r of records) r.addedNodes.forEach((n) => n.nodeType === 1 && n.isConnected && attach(n));
         }).observe(document.body, { childList: true, subtree: true });
     },
+
+    scrollSeen: new IntersectionObserver((entries) => entries.forEach((e) => {
+        if (!e.isIntersecting) return;
+        ui.scrollSeen.unobserve(e.target);
+        ui.scrollbar(e.target);
+    })),
 
     scrollLane: 14,
 
@@ -448,6 +631,7 @@ const ui = {
         };
         const ty = thumb('top-0 w-1.5 hover:w-2');
         const tx = thumb('left-0 h-1.5 hover:h-2');
+        const grip = el.tagName === 'TEXTAREA' ? host.querySelector('[data-ui="grip"]') : null;
         const cue = el.hasAttribute('data-scroll-cue');
         let hideTimer;
         let dragging = null;
@@ -466,12 +650,16 @@ const ui = {
             }
             wide = ['auto', 'scroll'].includes(getComputedStyle(el).overflowX) && el.scrollWidth - el.clientWidth > 1;
             tall = el.scrollHeight - el.clientHeight > 1;
+            for (const [prop, scrolls] of [['overscrollBehaviorX', wide], ['overscrollBehaviorY', tall]]) {
+                const v = scrolls ? '' : 'auto';
+                if (el.style[prop] !== v) el.style[prop] = v;
+            }
             const above = el.offsetTop;
             const below = host.clientHeight - el.offsetTop - el.offsetHeight;
             const corner = Math.max(px(el, 'borderBottomRightRadius') / 2, px(host, 'borderBottomRightRadius') / 2 - below);
             track = [
                 Math.max(6, px(el, 'borderTopRightRadius') / 2, px(host, 'borderTopRightRadius') / 2 - above),
-                Math.max(6, corner, wide ? ui.scrollLane : 0),
+                Math.max(6, corner, wide ? ui.scrollLane : 0, grip ? el.offsetTop + el.offsetHeight - grip.offsetTop + 4 : 0),
             ];
             trackX = [
                 Math.max(6, px(el, 'borderBottomLeftRadius') / 2, px(host, 'borderBottomLeftRadius') / 2 - below),
@@ -564,3 +752,514 @@ const ui = {
         place();
     },
 };
+
+const TEXT_FIELD = 'input:not([type]), input[type=text], input[type=search], input[type=email], input[type=url], input[type=tel], input[type=password], textarea, [contenteditable="true"], [contenteditable=""]';
+
+Object.assign(ui, {
+    cursor: {
+        el: null,
+        shape: null,
+        on: false,
+        x: 0,
+        y: 0,
+        cur: { x: 0, y: 0, w: 10, h: 10, r: 5 },
+        goal: { x: 0, y: 0, w: 10, h: 10, r: 5 },
+        state: 'dot',
+        target: null,
+        radius: 0,
+        busyCount: 0,
+        progressCount: 0,
+        held: null,
+        selecting: false,
+        prose: null,
+        lineHeight: 20,
+        pressed: false,
+        glideUntil: 0,
+        glideFor: 180,
+        scrolling: 0,
+        settleFor: 120,
+        movedAt: 0,
+        rect: null,
+        fontSize: 14,
+        last: 0,
+        frame: 0,
+        masked: false,
+        drawn: (() => { try { return localStorage.getItem('pwage.pointer') !== 'native'; } catch { return true; } })(),
+        fine: matchMedia('(pointer: fine) and (hover: hover)'),
+        calm: matchMedia('(prefers-reduced-motion: reduce)'),
+        hiddenCls: ['cursor-none!', '[&_*]:cursor-none!'],
+        targets: `[data-cursor], ${TEXT_FIELD}, button, a[href], [data-action], summary, [role="button"], [role="radio"], [role="checkbox"], [role="switch"], [role="option"], [role="menuitem"], [role="tab"], [data-tip]:has(> :disabled), [data-thumb], [data-ui="grip"], [role="separator"]`,
+
+        init() {
+            const el = document.createElement('div');
+            el.setAttribute('aria-hidden', 'true');
+            el.dataset.state = 'dot';
+            el.className = 'group pointer-events-none fixed top-0 left-0 z-[100] opacity-0 will-change-transform transition-opacity duration-150 data-[on=true]:opacity-100';
+            el.innerHTML = `
+                <span data-cross class="absolute top-0 left-0 scale-50 opacity-0 transition duration-200 group-data-[state=crosshair]:scale-100 group-data-[state=crosshair]:opacity-100">
+                    <span class="absolute -top-[0.75px] -left-[11px] h-[1.5px] w-[22px] rounded-full bg-text ring-1 ring-crust"></span>
+                    <span class="absolute -top-[11px] -left-[0.75px] h-[22px] w-[1.5px] rounded-full bg-text ring-1 ring-crust"></span>
+                </span>
+                <svg viewBox="-12 -12 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" class="absolute top-0 left-0 size-6 -translate-x-1/2 -translate-y-1/2 scale-50 opacity-0 transition duration-200 group-data-[state=resize-x]:rotate-90 group-data-[state=resize-x]:scale-100 group-data-[state=resize-x]:opacity-100 group-data-[state=resize-y]:scale-100 group-data-[state=resize-y]:opacity-100"><path d="M0 -8.5v17M-4 -4.5l4-4 4 4M-4 4.5l4 4 4-4" class="stroke-crust" stroke-width="4.5"/><path d="M0 -8.5v17M-4 -4.5l4-4 4 4M-4 4.5l4 4 4-4" class="stroke-text" stroke-width="2"/></svg>
+                <span data-shape class="absolute top-0 left-0 block -translate-x-1/2 -translate-y-1/2 bg-text ring-[1.5px] ring-crust transition-[background-color,border-color,border-width,box-shadow] duration-200 group-data-[state=point]:border-2 group-data-[state=point]:border-text group-data-[state=point]:bg-text/10 group-data-[state=snap]:bg-text/15 group-data-[state=snap]:ring-text/40 group-data-[state=grab]:bg-text/25 group-data-[state=grab]:group-data-[pressed=true]:bg-text/45 group-data-[state=text]:ring-1 group-data-[state=disabled]:border-2 group-data-[state=disabled]:border-overlay1 group-data-[state=disabled]:bg-crust/60 group-data-[state=busy]:border-2 group-data-[state=busy]:border-text/25 group-data-[state=busy]:bg-crust/60"></span>
+                <span data-pin class="absolute top-0 left-0 size-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-text ring-1 ring-crust opacity-0 transition-opacity duration-200 group-data-[state=snap]:opacity-100 group-data-[state=grab]:opacity-100"></span>
+                <span class="absolute top-0 left-0 h-[2px] w-[14px] -translate-x-1/2 -translate-y-1/2 -rotate-45 rounded-full bg-overlay1 opacity-0 transition-opacity duration-200 group-data-[state=disabled]:opacity-100"></span>
+                <span class="absolute top-0 left-0 size-6 -translate-x-1/2 -translate-y-1/2 opacity-0 transition-opacity duration-200 group-data-[state=busy]:opacity-100"><span class="block size-full group-data-[on=true]:group-data-[state=busy]:animate-spin rounded-full border-2 border-transparent border-t-mauve"></span></span>
+                <span data-badge class="absolute top-0 left-0"><span class="absolute top-2 left-2 grid size-4 scale-50 place-items-center rounded-full bg-crust opacity-0 ring-1 ring-surface1 transition duration-200 group-data-[badge=progress]:scale-100 group-data-[badge=progress]:opacity-100 group-data-[badge=external]:scale-100 group-data-[badge=external]:opacity-100 group-data-[state=busy]:opacity-0!"><span class="absolute size-2.5 group-data-[on=true]:group-data-[badge=progress]:animate-spin rounded-full border-[1.5px] border-mauve/25 border-t-mauve opacity-0 group-data-[badge=progress]:opacity-100"></span><svg viewBox="0 0 16 16" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="absolute size-2.5 stroke-text opacity-0 group-data-[badge=external]:opacity-100"><path d="M5 11 11 5M6 5h5v5"/></svg></span></span>`;
+            ui.layer().appendChild(el);
+            ui.cursor.el = el;
+            ui.cursor.shape = el.querySelector('[data-shape]');
+            ui.cursor.pin = el.querySelector('[data-pin]');
+            ui.cursor.badgeEl = el.querySelector('[data-badge]');
+
+            document.addEventListener('pointermove', (e) => {
+                const c = ui.cursor;
+                if (e.pointerType !== 'mouse' || !c.drawn || !document.hasFocus()) return c.show(false);
+                c.mask(true);
+                const moved = e.clientX !== c.x || e.clientY !== c.y;
+                c.x = e.clientX;
+                c.y = e.clientY;
+                if (moved) {
+                    c.movedAt = performance.now();
+                    c.settle(e.target);
+                }
+                if (!c.on) {
+                    c.resolve(e.target);
+                    c.aim();
+                    Object.assign(c.cur, c.goal);
+                    c.paint();
+                }
+                c.show(true);
+                c.request();
+            }, { passive: true });
+            document.addEventListener('pointerover', (e) => {
+                if (e.pointerType === 'mouse' && ui.cursor.drawn) ui.cursor.resolve(e.target);
+            });
+            document.addEventListener('pointerout', (e) => {
+                if (!e.relatedTarget) ui.cursor.leave();
+            });
+            document.addEventListener('pointerdown', (e) => {
+                if (e.pointerType !== 'mouse' || !ui.cursor.drawn) return;
+                ui.cursor.settle(e.target);
+                ui.cursor.pressed = true;
+                ui.cursor.el.dataset.pressed = 'true';
+                if (ui.cursor.state === 'grab') ui.cursor.held = ui.cursor.target;
+                ui.cursor.selecting = ui.cursor.state === 'text';
+                ui.cursor.request();
+            }, true);
+            const release = () => {
+                ui.cursor.pressed = false;
+                ui.cursor.el.dataset.pressed = 'false';
+                ui.cursor.held = null;
+                ui.cursor.selecting = false;
+                requestAnimationFrame(() => ui.cursor.resolveAt());
+            };
+            document.addEventListener('pointerup', release, true);
+            document.addEventListener('pointercancel', release, true);
+            document.addEventListener('scroll', (e) => ui.cursor.scrolled(e.target), { capture: true, passive: true });
+            document.addEventListener('keydown', (e) => {
+                if (!ui.cursor.on) return;
+                const typing = e.target.matches?.(TEXT_FIELD);
+                if (typing && !e.metaKey && !e.ctrlKey && e.key.length === 1) ui.cursor.show(false);
+                else if (e.key === 'Tab' || (!typing && ui.caret.moves.has(e.key))) ui.cursor.show(false);
+            }, true);
+            document.addEventListener('fullscreenchange', () => ui.layer().appendChild(el));
+            window.addEventListener('blur', () => ui.cursor.leave());
+            window.addEventListener('resize', () => ui.cursor.resolveAt());
+            ui.cursor.fine.addEventListener('change', () => {
+                if (!ui.cursor.fine.matches) ui.cursor.leave();
+            });
+        },
+
+        show(on) {
+            const c = ui.cursor;
+            on = on && c.fine.matches;
+            if (on === c.on) return;
+            c.on = on;
+            c.el.dataset.on = String(on);
+        },
+
+        mask(on) {
+            const c = ui.cursor;
+            on = on && c.fine.matches;
+            if (on === c.masked) return;
+            c.masked = on;
+            c.hiddenCls.forEach((k) => document.body.classList.toggle(k, on));
+        },
+
+        leave() {
+            ui.cursor.show(false);
+            ui.cursor.mask(false);
+        },
+
+        set(drawn) {
+            const c = ui.cursor;
+            c.drawn = drawn;
+            try { localStorage.setItem('pwage.pointer', drawn ? 'drawn' : 'native'); } catch {}
+            if (!drawn) c.leave();
+            ui.caret.attach(document.activeElement);
+        },
+
+        busy(on) {
+            const c = ui.cursor;
+            c.busyCount = Math.max(0, c.busyCount + (on ? 1 : -1));
+            document.documentElement.toggleAttribute('data-busy', c.busyCount > 0);
+            c.resolveAt();
+        },
+
+        progress(on) {
+            const c = ui.cursor;
+            c.progressCount = Math.max(0, c.progressCount + (on ? 1 : -1));
+            c.badge();
+        },
+
+        badge() {
+            const c = ui.cursor;
+            c.el.dataset.badge = c.external ? 'external' : c.progressCount ? 'progress' : '';
+        },
+
+        hold(el) {
+            const c = ui.cursor;
+            c.held = el;
+            c.resolve(el);
+            c.request();
+        },
+
+        resolveAt() {
+            const c = ui.cursor;
+            if (!c.on) return;
+            c.resolve(document.elementFromPoint(c.x, c.y));
+            if (c.state === 'snap') c.rect = c.target.getBoundingClientRect();
+            c.request();
+        },
+
+        scrolled(box) {
+            const c = ui.cursor;
+            if (!c.on) return;
+            if (c.pressed || performance.now() - c.movedAt < c.settleFor) return c.resolveAt();
+            if (box !== document) {
+                const r = box.getBoundingClientRect();
+                if (c.x < r.left || c.x > r.right || c.y < r.top || c.y > r.bottom) return;
+            }
+            if (!c.scrolling && (c.state === 'snap' || c.state === 'grab')) c.enter('dot', null);
+            clearTimeout(c.scrolling);
+            c.scrolling = setTimeout(() => {
+                c.scrolling = 0;
+                c.resolveAt();
+            }, c.settleFor);
+        },
+
+        settle(node) {
+            const c = ui.cursor;
+            if (!c.scrolling) return;
+            clearTimeout(c.scrolling);
+            c.scrolling = 0;
+            c.resolve(node);
+        },
+
+        resolve(node) {
+            const c = ui.cursor;
+            if (c.selecting || c.scrolling) return;
+            let state = 'dot';
+            let target = null;
+            c.prose = null;
+            const el = node?.closest?.(c.targets);
+            if (c.busyCount) state = 'busy';
+            else if (c.held?.isConnected) {
+                state = 'grab';
+                target = c.held;
+            } else if (el?.matches(':disabled, [aria-disabled="true"], :has(> :disabled)')) state = 'disabled';
+            else if (el?.matches('[data-thumb]')) {
+                state = 'grab';
+                target = el;
+            } else if (el?.matches('[data-ui="grip"]')) state = 'resize-y';
+            else if (el?.matches('[role="separator"]')) state = el.getAttribute('aria-orientation') === 'horizontal' ? 'resize-y' : 'resize-x';
+            else if (el?.dataset.cursor) {
+                state = el.dataset.cursor;
+                target = el;
+            } else if (el?.matches(TEXT_FIELD)) {
+                state = el.readOnly ? 'dot' : 'text';
+                target = el;
+            } else if (el) {
+                const r = el.getBoundingClientRect();
+                state = r.width <= 240 && r.height <= 64 ? 'snap' : 'point';
+                target = el;
+            } else if (node?.nodeType === Node.ELEMENT_NODE && c.selectable(node)) {
+                const cs = getComputedStyle(node);
+                c.prose = node;
+                c.lineHeight = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
+                target = c.textAt();
+                if (target) state = 'text';
+            }
+            const external = Boolean(el?.matches('a[href]') && (el.target === '_blank' || el.origin !== location.origin));
+            if (external !== c.external) {
+                c.external = external;
+                c.badge();
+            }
+            c.enter(state, target);
+        },
+
+        selectable(node) {
+            for (let n = node; n && n !== document.documentElement; n = n.parentElement) {
+                const cs = getComputedStyle(n);
+                const v = cs.userSelect || cs.webkitUserSelect;
+                if (v === 'none') return false;
+                if (v === 'text' || v === 'all') return true;
+            }
+            return true;
+        },
+
+        textAt() {
+            const c = ui.cursor;
+            const p = document.caretPositionFromPoint?.(c.x, c.y);
+            const r = p ? null : document.caretRangeFromPoint?.(c.x, c.y);
+            const node = p ? p.offsetNode : r?.startContainer;
+            const at = p ? p.offset : r?.startOffset;
+            if (node?.nodeType !== Node.TEXT_NODE || !c.prose.contains(node)) return null;
+            const range = document.createRange();
+            for (const i of [at - 1, at]) {
+                if (i < 0 || i >= node.length) continue;
+                range.setStart(node, i);
+                range.setEnd(node, i + 1);
+                const b = range.getBoundingClientRect();
+                if (b.width && c.x >= b.left && c.x <= b.right && Math.abs(c.y - (b.top + b.bottom) / 2) <= c.lineHeight - b.height / 2) return node.parentElement;
+            }
+            return null;
+        },
+
+        enter(state, target) {
+            const c = ui.cursor;
+            if (state === c.state && target === c.target) return;
+            const hug = (s) => s === 'snap' || s === 'grab';
+            if (hug(state)) c.radius = parseFloat(getComputedStyle(target).borderTopLeftRadius) || 8;
+            if (state === 'snap') c.rect = target.getBoundingClientRect();
+            if (state === 'text') c.fontSize = parseFloat(getComputedStyle(target.dataset.cursor === 'text' ? target.querySelector(ui.caret.drawable) ?? target : target).fontSize) || 14;
+            if (hug(c.state) && !hug(state)) c.glideUntil = performance.now() + c.glideFor;
+            c.state = state;
+            c.target = target;
+            c.el.dataset.state = state;
+            c.request();
+        },
+
+        aim() {
+            const c = ui.cursor;
+            const g = c.goal;
+            const k = c.pressed ? 0.8 : 1;
+            g.x = c.x;
+            g.y = c.y;
+            if (c.held && c.target === c.held) {
+                const r = c.held.getBoundingClientRect();
+                g.x = r.left + r.width / 2;
+                g.y = r.top + r.height / 2;
+                g.w = r.width + 6;
+                g.h = r.height + 6;
+                g.r = Math.min(g.h / 2, c.radius + 3);
+            } else if ((c.state === 'snap' || c.state === 'grab') && c.target?.isConnected) {
+                const snap = c.state === 'snap';
+                const r = snap ? c.rect : c.target.getBoundingClientRect();
+                const pad = snap ? 4 : 3;
+                const press = c.pressed && snap ? 0.96 : 1;
+                const pull = snap ? 0.12 : 0;
+                const cx = r.left + r.width / 2;
+                const cy = r.top + r.height / 2;
+                g.x = cx + (c.x - cx) * pull;
+                g.y = cy + (c.y - cy) * pull;
+                g.w = (r.width + pad * 2) * press;
+                g.h = (r.height + pad * 2) * press;
+                g.r = Math.min(g.h / 2, c.radius + pad);
+            } else if (c.state === 'text') {
+                g.w = 3;
+                g.h = Math.round(c.fontSize * 1.4) * (c.pressed ? 0.9 : 1);
+                g.r = 1.5;
+            } else {
+                const d = { point: 20, crosshair: 3, disabled: 22, busy: 24, 'resize-x': 0, 'resize-y': 0 }[c.state] ?? 10;
+                g.w = g.h = d * (c.state === 'point' || c.state === 'dot' ? k : 1);
+                g.r = g.w / 2;
+            }
+        },
+
+        request() {
+            const c = ui.cursor;
+            if (!c.frame) c.frame = requestAnimationFrame((t) => c.tick(t));
+        },
+
+        tick(now) {
+            const c = ui.cursor;
+            c.frame = 0;
+            const dt = c.last ? Math.min(64, now - c.last) : 16;
+            c.last = now;
+            if (c.prose && !c.selecting && !c.scrolling) {
+                const t = c.textAt();
+                c.enter(t ? 'text' : 'dot', t);
+            }
+            c.aim();
+            const ease = (tau) => (tau <= 0 || c.calm.matches ? 1 : 1 - Math.exp(-dt / tau));
+            const left = c.glideUntil - now;
+            const kp = c.held ? 1 : c.state === 'snap' || c.state === 'grab' ? ease(45) : left > 0 ? ease((45 * left) / c.glideFor) : 1;
+            const ks = ease(40);
+            const a = c.cur;
+            const g = c.goal;
+            a.x += (g.x - a.x) * kp;
+            a.y += (g.y - a.y) * kp;
+            a.w += (g.w - a.w) * ks;
+            a.h += (g.h - a.h) * ks;
+            a.r += (g.r - a.r) * ks;
+            c.paint();
+            const rest = Math.abs(g.x - a.x) + Math.abs(g.y - a.y) + Math.abs(g.w - a.w) + Math.abs(g.h - a.h) + Math.abs(g.r - a.r);
+            if (rest > 0.2 || now < c.glideUntil) c.request();
+            else c.last = 0;
+        },
+
+        paint() {
+            const c = ui.cursor;
+            const a = c.cur;
+            c.el.style.transform = `translate3d(${a.x}px, ${a.y}px, 0)`;
+            c.shape.style.width = `${a.w}px`;
+            c.shape.style.height = `${a.h}px`;
+            c.shape.style.borderRadius = `${a.r}px`;
+            c.pin.style.transform = `translate(${c.x - a.x}px, ${c.y - a.y}px)`;
+            c.badgeEl.style.transform = `translate(${c.x - a.x}px, ${c.y - a.y}px)`;
+        },
+    },
+
+    caret: {
+        el: null,
+        mirror: null,
+        before: null,
+        mark: null,
+        after: null,
+        field: null,
+        jump: false,
+        follow: false,
+        frame: 0,
+        at: { x: 0, y: 0 },
+        watch: null,
+        drawable: 'input:not([type]), input[type=text], input[type=password], input[type=search], input[type=email], input[type=url], input[type=tel], textarea:not(.xterm-helper-textarea)',
+        moves: new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End']),
+        copied: ['boxSizing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderStyle', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariantNumeric', 'fontFeatureSettings', 'fontKerning', 'letterSpacing', 'wordSpacing', 'lineHeight', 'textTransform', 'textIndent', 'textAlign', 'tabSize'],
+
+        init() {
+            const k = ui.caret;
+            k.el = document.createElement('div');
+            k.el.setAttribute('aria-hidden', 'true');
+            k.el.className = 'pointer-events-none fixed top-0 left-0 z-[95] w-[2.5px] rounded-full bg-mauve opacity-0';
+            k.mirror = document.createElement('div');
+            k.mirror.setAttribute('aria-hidden', 'true');
+            k.mirror.className = 'pointer-events-none invisible fixed top-0 -left-[9999px] overflow-hidden';
+            k.before = document.createTextNode('');
+            k.mark = document.createElement('span');
+            k.mark.textContent = '\u200b';
+            k.after = document.createTextNode('');
+            k.mirror.append(k.before, k.mark, k.after);
+            ui.layer().append(k.el, k.mirror);
+
+            document.addEventListener('focusin', (e) => k.attach(e.target));
+            document.addEventListener('focusout', () => k.attach(null));
+            document.addEventListener('fullscreenchange', () => ui.layer().append(k.el, k.mirror));
+            const q = () => k.request();
+            k.watch = new ResizeObserver(q);
+            document.addEventListener('selectionchange', q);
+            document.addEventListener('input', (e) => {
+                if (e.target === k.field) k.follow = true;
+                k.request();
+            }, true);
+            document.addEventListener('keydown', (e) => {
+                if (e.target === k.field && k.moves.has(e.key)) k.follow = true;
+                k.request();
+            }, true);
+            document.addEventListener('pointerup', q, true);
+            document.addEventListener('scroll', (e) => {
+                if (e.target === document || e.target.contains(k.field)) k.request();
+            }, { capture: true, passive: true });
+            const moving = (e) => {
+                if (e.target.contains(k.field)) k.request();
+            };
+            document.addEventListener('animationstart', moving, true);
+            document.addEventListener('transitionrun', moving, true);
+            window.addEventListener('resize', q);
+            k.attach(document.activeElement);
+        },
+
+        attach(f) {
+            const k = ui.caret;
+            if (k.field) k.field.style.caretColor = '';
+            k.watch.disconnect();
+            k.field = ui.cursor.drawn && f?.matches?.(k.drawable) && !f.readOnly && !f.disabled ? f : null;
+            if (k.field) {
+                k.field.style.caretColor = 'transparent';
+                k.jump = true;
+                for (let n = k.field.parentElement; n && n !== document.body; n = n.parentElement) k.watch.observe(n);
+            }
+            k.request();
+        },
+
+        request() {
+            const k = ui.caret;
+            if (!k.field && k.el.style.opacity !== '1') return;
+            if (!k.frame) k.frame = requestAnimationFrame(() => {
+                k.frame = 0;
+                k.place();
+            });
+        },
+
+        measure(f) {
+            const k = ui.caret;
+            const cs = getComputedStyle(f);
+            const m = k.mirror;
+            for (const p of k.copied) m.style[p] = cs[p];
+            const area = f.tagName === 'TEXTAREA';
+            m.style.width = `${f.offsetWidth}px`;
+            m.style.whiteSpace = area ? 'pre-wrap' : 'pre';
+            m.style.overflowWrap = area ? 'break-word' : 'normal';
+            const text = f.type === 'password' ? '\u2022'.repeat(f.value.length) : f.value;
+            k.before.nodeValue = text.slice(0, f.selectionEnd);
+            k.after.nodeValue = text.slice(f.selectionEnd);
+            const mr = m.getBoundingClientRect();
+            const kr = k.mark.getBoundingClientRect();
+            return {
+                x: kr.left - mr.left - f.scrollLeft,
+                y: area ? kr.top - mr.top - f.scrollTop : (f.offsetHeight - kr.height) / 2,
+                h: kr.height,
+            };
+        },
+
+        reveal(f, p) {
+            const cs = getComputedStyle(f);
+            const line = parseFloat(cs.lineHeight) || p.h;
+            const y = p.y - f.clientTop;
+            const top = y - (line - p.h) / 2 - parseFloat(cs.paddingTop);
+            const bottom = y + (line + p.h) / 2 + parseFloat(cs.paddingBottom) - f.clientHeight;
+            const from = f.scrollTop;
+            if (bottom > 0) f.scrollTop += Math.ceil(bottom);
+            else if (top < 0) f.scrollTop += Math.floor(top);
+            return { ...p, y: p.y - (f.scrollTop - from) };
+        },
+
+        place() {
+            const k = ui.caret;
+            const f = k.field;
+            const follow = k.follow;
+            k.follow = false;
+            if (!f || !f.isConnected || f.selectionStart !== f.selectionEnd) {
+                k.el.style.opacity = '0';
+                return;
+            }
+            const r = f.getBoundingClientRect();
+            const moved = r.left !== k.at.x || r.top !== k.at.y;
+            k.at = { x: r.left, y: r.top };
+            const p = follow && f.tagName === 'TEXTAREA' ? k.reveal(f, k.measure(f)) : k.measure(f);
+            const dpr = devicePixelRatio || 1;
+            const x = Math.round((r.left + p.x - 1.25) * dpr) / dpr;
+            const y = Math.round((r.top + p.y) * dpr) / dpr;
+            const hit = document.elementFromPoint(x + 1.25, y + p.h / 2);
+            const seen = x >= r.left && x <= r.right - 2 && y >= r.top && y + p.h <= r.bottom + 1 && (hit === f || f.contains(hit));
+            const calm = ui.cursor.calm.matches;
+            k.el.style.transition = k.jump || moved || calm ? 'none' : 'transform 120ms cubic-bezier(0.25, 1, 0.4, 1), height 120ms cubic-bezier(0.25, 1, 0.4, 1)';
+            k.el.style.height = `${p.h}px`;
+            k.el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+            k.el.style.opacity = seen ? '1' : '0';
+            k.jump = false;
+            if (document.getAnimations().some((a) => a.playState === 'running' && a.effect?.target?.contains(f) && a.effect.getComputedTiming().endTime !== Infinity)) k.request();
+        },
+    },
+});

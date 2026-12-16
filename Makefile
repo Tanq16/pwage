@@ -1,10 +1,14 @@
-.PHONY: help assets font verify-assets electron build run install dmg clean
+.PHONY: help assets icons font verify-assets electron build run install dmg clean
 
 APP_NAME := PWAge
 VERSION  := $(shell node -p "require('./package.json').version")
 
 TAILWIND_VERSION := 4.3.5
 LUCIDE_VERSION   := 1.77.0
+
+ICONS := check circle-alert copy eye eye-off info loader-circle x \
+         app-window chevron-left circle-check download external-link folder-open globe \
+         mouse-pointer-2 panel-top pencil refresh-cw search trash-2
 
 BUILD_DIR  := build
 APP_BUNDLE := $(BUILD_DIR)/$(APP_NAME).app
@@ -19,6 +23,12 @@ JS_DIR     := $(VENDOR_DIR)/js
 CSS_DIR    := $(VENDOR_DIR)/css
 FONTS_DIR  := $(VENDOR_DIR)/fonts
 STAMP      := $(VENDOR_DIR)/.assets-stamp
+
+TAILWIND_PLATFORM := $(if $(filter Darwin,$(shell uname -s)),macos,linux)-$(if $(filter arm64 aarch64,$(shell uname -m)),arm64,x64)$(if $(wildcard /lib/ld-musl-*),-musl)
+TAILWIND     := .tools/tailwindcss-$(TAILWIND_VERSION)-$(TAILWIND_PLATFORM)
+TAILWIND_IN  := src/ui/tailwind.css
+TAILWIND_OUT := $(CSS_DIR)/tailwind.css
+APP_SOURCES  := $(shell find src/ui -path $(VENDOR_DIR) -prune -o -type f \( -name '*.html' -o -name '*.js' \) -print)
 
 export electron_config_cache := $(CURDIR)/$(BUILD_DIR)/cache
 
@@ -35,13 +45,12 @@ help: ## Show this help
 
 .DEFAULT_GOAL := help
 
-assets: $(STAMP) ## Download pinned frontend assets (never committed)
+assets: $(STAMP) $(TAILWIND_OUT) ## Download pinned frontend assets and compile the stylesheet (never committed)
 	@:
 
 $(STAMP): $(MAKEFILE_LIST)
 	@mkdir -p $(JS_DIR) $(CSS_DIR) $(FONTS_DIR)
-	@curl -sfL "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@$(TAILWIND_VERSION)" -o "$(JS_DIR)/tailwind.js"
-	@curl -sfL "https://cdn.jsdelivr.net/npm/lucide@$(LUCIDE_VERSION)/dist/umd/lucide.min.js" -o "$(JS_DIR)/lucide.min.js"
+	@$(MAKE) --no-print-directory icons
 	@$(MAKE) --no-print-directory font FAMILY="Inter" SLUG=inter WEIGHTS="400;500;600;700"
 	@$(MAKE) --no-print-directory font FAMILY="Google+Sans" SLUG=google-sans WEIGHTS="400;500;700"
 	@$(MAKE) --no-print-directory font FAMILY="JetBrains+Mono" SLUG=jetbrains-mono WEIGHTS="400;700"
@@ -64,9 +73,27 @@ font:
 	  | xargs -P 8 -n 2 sh -c 'curl -sfL "$$1" -o "$(FONTS_DIR)/$$2"' _
 	@rm -f "$(CSS_DIR)/$(SLUG).raw"
 
+icons:
+	@set -e; out="$(JS_DIR)/icons.js.part"; trap 'rm -f "$$out"' EXIT; \
+	printf '/* @license lucide-static %s - ISC */\nconst ICONS = {\n' "$(LUCIDE_VERSION)" > "$$out"; \
+	for n in $(ICONS); do \
+	  svg="$$(curl -sfL "https://cdn.jsdelivr.net/npm/lucide-static@$(LUCIDE_VERSION)/icons/$$n.svg")" || { echo "icon $$n is not in lucide-static $(LUCIDE_VERSION)"; exit 1; }; \
+	  printf "    '%s': '%s',\n" "$$n" "$$(printf '%s' "$$svg" | grep -v '^<!--' | tr -s ' \n' ' ')" >> "$$out"; \
+	done; \
+	echo '};' >> "$$out"; \
+	mv "$$out" "$(JS_DIR)/icons.js"
+
+$(TAILWIND):
+	@mkdir -p .tools
+	@curl -sfL "https://github.com/tailwindlabs/tailwindcss/releases/download/v$(TAILWIND_VERSION)/tailwindcss-$(TAILWIND_PLATFORM)" -o "$@.part"
+	@chmod +x "$@.part" && mv "$@.part" "$@"
+
+$(TAILWIND_OUT): $(TAILWIND) $(TAILWIND_IN) $(APP_SOURCES) $(STAMP)
+	@$(TAILWIND) -i $(TAILWIND_IN) -o $@ --minify --silent && touch $@
+
 verify-assets: ## Fail early if the frontend is missing an asset
-	@test -s $(JS_DIR)/tailwind.js || (echo "tailwind.js missing, run 'make assets'" && exit 1)
-	@test -s $(JS_DIR)/lucide.min.js || (echo "lucide.min.js missing, run 'make assets'" && exit 1)
+	@test -s $(TAILWIND_OUT) || (echo "tailwind.css missing, run 'make assets'" && exit 1)
+	@test -s $(JS_DIR)/icons.js || (echo "icons.js missing, run 'make assets'" && exit 1)
 	@test -s $(CSS_DIR)/inter.css || (echo "inter.css missing, run 'make assets'" && exit 1)
 	@test -s $(CSS_DIR)/google-sans.css || (echo "google-sans.css missing, run 'make assets'" && exit 1)
 	@test -s $(CSS_DIR)/jetbrains-mono.css || (echo "jetbrains-mono.css missing, run 'make assets'" && exit 1)
@@ -75,7 +102,7 @@ electron: $(ELECTRON) ## Install the pinned Electron into node_modules
 
 $(ELECTRON): package.json package-lock.json
 	@npm ci --no-audit --no-fund --silent
-	@node node_modules/electron/install.js
+	@ELECTRON_GET_NO_PROGRESS=1 node node_modules/electron/install.js
 	@touch $(ELECTRON)
 
 build: assets verify-assets $(ELECTRON) ## Build build/PWAge.app

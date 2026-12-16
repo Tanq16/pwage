@@ -10,16 +10,18 @@ const OUTSIDE_HEIGHT = 40;
 const ZOOM_STEP = 0.1;
 const CLICK_WINDOW_MS = 3000;
 const GROUND = '#11111b';
-const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-read', 'clipboard-sanitized-write', 'openExternal']);
+const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-read', 'clipboard-sanitized-write']);
 const PASSTHROUGH_SCHEMES = new Set(['about:', 'blob:', 'data:']);
 const BLOCKED_EXTERNAL_SCHEMES = new Set(['about:', 'blob:', 'data:', 'file:', 'javascript:']);
 
 const ui = (...parts) => path.join(__dirname, 'ui', ...parts);
 const preload = (name) => path.join(__dirname, 'preload', `${name}.js`);
 
-function openExternal(raw) {
+function openExternal(raw, chosen = false) {
   const url = parse(raw);
-  if (url && !BLOCKED_EXTERNAL_SCHEMES.has(url.protocol)) shell.openExternal(url.href);
+  if (!url) return;
+  const web = url.protocol === 'http:' || url.protocol === 'https:';
+  if (web || (chosen && !BLOCKED_EXTERNAL_SCHEMES.has(url.protocol))) shell.openExternal(url.href);
 }
 
 function downloadPath(suggested) {
@@ -71,7 +73,7 @@ function openHost(record) {
   win.contentView.addChildView(bars);
 
   const wc = page.webContents;
-  const state = { find: false, outside: false, fullscreen: false, lastInScope: record.startURL, click: null, prompt: null };
+  const state = { find: false, outside: false, fullscreen: false, lastInScope: record.startURL, click: null, clicked: false, prompt: null };
 
   function layout() {
     const { width, height } = win.getContentBounds();
@@ -108,15 +110,20 @@ function openHost(record) {
     wc.loadURL(state.lastInScope);
   }
 
+  const wasClicked = (url) => state.click?.url === url && Date.now() - state.click.at < CLICK_WINDOW_MS;
+
   function guardNavigation(event, redirect) {
     if (!event.isMainFrame) return;
-    const clicked = state.click?.url === event.url && Date.now() - state.click.at < CLICK_WINDOW_MS;
-    if (!redirect) state.click = null;
+    if (!redirect) {
+      state.clicked = wasClicked(event.url);
+      state.click = null;
+    }
+    const { clicked } = state;
     const url = parse(event.url);
     if (!url || PASSTHROUGH_SCHEMES.has(url.protocol)) return;
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
       event.preventDefault();
-      openExternal(event.url);
+      openExternal(event.url, clicked);
       return;
     }
     if (isInScope(record, event.url)) return;
@@ -133,7 +140,7 @@ function openHost(record) {
     wc.focus();
   }
 
-  function showPrompt(message, value) {
+  function showPrompt(title, message, value) {
     return new Promise((resolve) => {
       const view = new WebContentsView({
         webPreferences: { preload: preload('prompt'), sandbox: true, contextIsolation: true },
@@ -150,7 +157,7 @@ function openHost(record) {
         resolve(typeof answer === 'string' ? answer : null);
       });
       view.webContents.once('did-finish-load', () => {
-        view.webContents.send('prompt:show', { title: record.name, message, value });
+        view.webContents.send('prompt:show', { title, message, value });
         view.webContents.focus();
       });
       view.webContents.loadFile(ui('prompt', 'index.html'));
@@ -158,7 +165,7 @@ function openHost(record) {
   }
 
   wc.setWindowOpenHandler(({ url }) => {
-    if (url !== 'about:blank') openExternal(url);
+    if (url !== 'about:blank') openExternal(url, wasClicked(url));
     return { action: 'deny' };
   });
   wc.on('will-navigate', (event) => guardNavigation(event, false));
@@ -184,11 +191,13 @@ function openHost(record) {
     state.click = { url, at: Date.now() };
   });
   wc.ipc.on('page:prompt', (event, message, value) => {
-    showPrompt(message, value).then((answer) => {
+    const frame = event.senderFrame;
+    const own = frame?.parent === null && isInScope(record, frame.url);
+    showPrompt(own ? record.name : frame?.origin || 'This page', message, value).then((answer) => {
       event.returnValue = answer;
     });
   });
-  contextMenu.attach(wc, { openExternal });
+  contextMenu.attach(wc, { openExternal: (url) => openExternal(url, true) });
   contextMenu.attach(bars.webContents);
 
   const barsIpc = bars.webContents.ipc;

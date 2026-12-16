@@ -3,14 +3,13 @@ name: Release
 on:
   push:
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
   group: release
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -25,12 +24,24 @@ jobs:
       - name: Build disk image
         run: make dmg
 
-      - name: Replace latest release
+      - name: Publish to the latest release
         run: |
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest build/PWAge.dmg \
-            --title "Latest" \
-            --notes "PWAge built from ${{ github.sha }}" \
-            --target ${{ github.sha }}
+          set -euo pipefail
+          git tag -f latest
+          git push -f origin refs/tags/latest
+          notes="PWAge built from $GITHUB_SHA"
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest build/PWAge.dmg --title "Latest" --notes "$notes" --verify-tag
+            exit 0
+          fi
+          asset() { gh api "repos/{owner}/{repo}/releases/tags/latest" --jq ".assets[] | select(.name == \"$1\") | .id"; }
+          stale="$(asset PWAge-next.dmg)"
+          [ -z "$stale" ] || gh api -X DELETE "repos/{owner}/{repo}/releases/assets/$stale"
+          cp build/PWAge.dmg build/PWAge-next.dmg
+          gh release upload latest build/PWAge-next.dmg
+          old="$(asset PWAge.dmg)"
+          [ -z "$old" ] || gh api -X DELETE "repos/{owner}/{repo}/releases/assets/$old"
+          gh api -X PATCH "repos/{owner}/{repo}/releases/assets/$(asset PWAge-next.dmg)" -f name=PWAge.dmg >/dev/null
+          gh release edit latest --notes "$notes"
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,8 +1,3 @@
-const prefs = {
-    get: (k) => localStorage.getItem(`pwage.${k}`) !== 'off',
-    set: (k, on) => { try { localStorage.setItem(`pwage.${k}`, on ? 'on' : 'off'); } catch {} },
-};
-
 const BEHAVIORS = [
     { value: 'bar', label: 'Show bar in app', icon: 'panel-top' },
     { value: 'browser', label: 'Open in default browser', icon: 'external-link' },
@@ -31,19 +26,20 @@ function renderInstallButton(busy) {
     host.innerHTML = ui.button(busy ? 'Installing' : 'Install', { icon: busy ? 'loader-circle' : 'download', spin: busy, variant: 'primary', type: 'submit', disabled: busy });
     urlInput.disabled = busy;
     ui.icons(host);
+    ui.cursor.resolveAt();
 }
 
 function row(app) {
     const behavior = BEHAVIORS.find((b) => b.value === app.outOfScopeBehavior) ?? BEHAVIORS[0];
-    const icon = app.icon ? `<img src="${app.icon}" alt="" draggable="false" class="size-10 shrink-0">` : ui.avatar(app.name, 'mauve', 'size-10 text-[16px]');
+    const icon = app.icon ? `<img src="${ui.esc(app.icon)}" alt="" draggable="false" class="size-10 shrink-0">` : ui.avatar(app.name, 'mauve', 'size-10 text-[16px]');
     return `<li data-id="${ui.esc(app.id)}" class="group flex items-center gap-3 rounded-2xl px-3 py-2.5 transition-colors hover:bg-surface0/50">
         ${icon}
         <div class="min-w-0 flex-1">
-            <p class="${ui.cls.rowText} text-sm font-medium text-text">${ui.esc(app.name)}</p>
+            <p data-tip="${ui.esc(app.name)}" data-tip-truncate class="${ui.cls.rowText} text-sm font-medium text-text">${ui.esc(app.name)}</p>
             <p data-tip="${ui.esc(app.startURL)}" data-tip-truncate class="truncate font-mono text-xs text-overlay1">${ui.esc(app.startURL)}</p>
         </div>
         <span class="max-md:hidden">${ui.chip(behavior.label, { icon: behavior.icon })}</span>
-        <span class="flex shrink-0 items-center gap-0.5 ${ui.cls.reveal}">
+        <span class="flex shrink-0 items-center gap-0.5">
             ${ui.iconButton('pencil', { tip: 'Edit', size: 'sm', action: 'edit' })}
             ${ui.iconButton('refresh-cw', { tip: 'Reinstall with this version of PWAge', size: 'sm', action: 'reinstall' })}
             ${ui.iconButton('trash-2', { tip: 'Uninstall', size: 'sm', variant: 'danger', action: 'uninstall' })}
@@ -57,6 +53,7 @@ function renderList() {
         ? `<ul data-scroll="lane" class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-2">${state.apps.map(row).join('')}</ul>`
         : ui.empty({ icon: 'app-window', title: 'No apps installed', hint: 'Paste a site URL above and press Install.' });
     ui.icons(list);
+    ui.cursor.resolveAt();
 }
 
 function report(result) {
@@ -153,16 +150,8 @@ prefsHost.innerHTML = ui.iconButton('mouse-pointer-2', { tip: 'Pointer', action:
 ui.icons(document.querySelector('header'));
 
 ui.on('pointer-prefs', (b) => {
-    const pop = ui.popover.open(b, `<div class="flex flex-col">
-        ${ui.switch({ name: 'pref-cursor', label: 'Custom cursor', hint: 'Morphs over controls and fields', checked: ui.cursor.enabled })}
-        ${ui.switch({ name: 'pref-caret', label: 'Steady caret', hint: 'Thicker, never blinks', checked: ui.caret.enabled })}
-    </div>`, { align: 'end', width: 320 });
-    pop.addEventListener('ui-change', (e) => {
-        const [key, part] = { 'pref-cursor': ['cursor', ui.cursor], 'pref-caret': ['caret', ui.caret] }[e.detail.name] || [];
-        if (!part) return;
-        part.set(e.detail.value);
-        prefs.set(key, e.detail.value);
-    });
+    const pop = ui.popover.open(b, ui.switch({ name: 'drawn-pointer', label: 'Custom cursor and caret', checked: ui.cursor.drawn }), { align: 'end', width: 320 });
+    pop.addEventListener('ui-change', (e) => { if (e.detail.name === 'drawn-pointer') ui.cursor.set(e.detail.value); });
 });
 
 ui.initDelegation();
@@ -170,10 +159,17 @@ ui.tooltip.init();
 ui.initScrollObserver();
 ui.cursor.init();
 ui.caret.init();
-ui.cursor.set(prefs.get('cursor'));
-ui.caret.set(prefs.get('caret'));
 renderInstallButton(false);
 ui.icons(view);
 urlInput.focus();
-window.addEventListener('focus', refresh);
+let stale = false;
+window.addEventListener('focus', () => {
+    if (ui.modal.stack.length) stale = true;
+    else refresh();
+});
+document.addEventListener('ui-overlay-close', () => {
+    if (!stale || ui.modal.stack.length) return;
+    stale = false;
+    refresh();
+});
 refresh();

@@ -16,38 +16,11 @@ document.head.insertAdjacentHTML('beforeend', `
   *::-webkit-scrollbar { display: none; }
   ::selection { background: color-mix(in oklab, var(--ctp-mauve) 35%, transparent); color: var(--ctp-text); }
   input:-webkit-autofill { -webkit-text-fill-color: var(--ctp-text); box-shadow: 0 0 0 100px var(--ctp-surface0) inset; caret-color: var(--ctp-text); }
+  [data-busy], [data-busy] * { cursor: wait; }
 
   @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
   @keyframes pop-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
   @keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
   @keyframes toast-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
   @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-</style>
-<style type="text/tailwindcss">
-  @theme inline {
-    --color-rosewater: var(--ctp-rosewater); --color-flamingo: var(--ctp-flamingo);
-    --color-pink: var(--ctp-pink);           --color-mauve: var(--ctp-mauve);
-    --color-red: var(--ctp-red);             --color-maroon: var(--ctp-maroon);
-    --color-peach: var(--ctp-peach);         --color-yellow: var(--ctp-yellow);
-    --color-green: var(--ctp-green);         --color-teal: var(--ctp-teal);
-    --color-sky: var(--ctp-sky);             --color-sapphire: var(--ctp-sapphire);
-    --color-blue: var(--ctp-blue);           --color-lavender: var(--ctp-lavender);
-    --color-text: var(--ctp-text);           --color-subtext1: var(--ctp-subtext1);
-    --color-subtext0: var(--ctp-subtext0);   --color-overlay2: var(--ctp-overlay2);
-    --color-overlay1: var(--ctp-overlay1);   --color-overlay0: var(--ctp-overlay0);
-    --color-surface2: var(--ctp-surface2);   --color-surface1: var(--ctp-surface1);
-    --color-surface0: var(--ctp-surface0);   --color-base: var(--ctp-base);
-    --color-mantle: var(--ctp-mantle);       --color-crust: var(--ctp-crust);
-  }
-  @theme {
-    --font-sans: 'Inter', sans-serif;
-    --font-display: 'Google Sans', sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
-    --font-mono--font-feature-settings: "calt" 0;
-  }
-  @layer base {
-    button:not(:disabled), [role="button"], [role="option"], a[href], summary { cursor: pointer; }
-    button, [role="button"], [role="radio"], [role="checkbox"], [role="switch"], [role="slider"], [role="tab"], summary { user-select: none; -webkit-user-select: none; }
-    [data-scroll] { overscroll-behavior: contain; }
-  }
 </style>`);
