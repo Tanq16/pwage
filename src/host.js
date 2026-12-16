@@ -1,0 +1,248 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { app, BaseWindow, WebContentsView, clipboard, screen, session, shell } = require('electron');
+const { isInScope, parse } = require('./scope');
+const contextMenu = require('./context-menu');
+const windowState = require('./window-state');
+
+const FIND_HEIGHT = 40;
+const OUTSIDE_HEIGHT = 40;
+const ZOOM_STEP = 0.1;
+const CLICK_WINDOW_MS = 3000;
+const GROUND = '#11111b';
+const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-read', 'clipboard-sanitized-write', 'openExternal']);
+const PASSTHROUGH_SCHEMES = new Set(['about:', 'blob:', 'data:']);
+const BLOCKED_EXTERNAL_SCHEMES = new Set(['about:', 'blob:', 'data:', 'file:', 'javascript:']);
+
+const ui = (...parts) => path.join(__dirname, 'ui', ...parts);
+const preload = (name) => path.join(__dirname, 'preload', `${name}.js`);
+
+function openExternal(raw) {
+  const url = parse(raw);
+  if (url && !BLOCKED_EXTERNAL_SCHEMES.has(url.protocol)) shell.openExternal(url.href);
+}
+
+function downloadPath(suggested) {
+  const dir = app.getPath('downloads');
+  const base = path.basename(suggested || '');
+  const name = !base || base === '.' || base === '..' ? 'download' : base;
+  const ext = path.extname(name);
+  const stem = ext ? name.slice(0, -ext.length) : name;
+  let candidate = path.join(dir, name);
+  for (let n = 1; fs.existsSync(candidate); n++) candidate = path.join(dir, `${stem} (${n})${ext}`);
+  return candidate;
+}
+
+function configureSession(ses) {
+  ses.setPermissionRequestHandler((_wc, permission, callback) => callback(ALLOWED_PERMISSIONS.has(permission)));
+  ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
+  ses.on('will-download', (_event, item) => item.setSavePath(downloadPath(item.getFilename())));
+}
+
+function openHost(record) {
+  configureSession(session.defaultSession);
+
+  const bounds = windowState.load({ width: 1200, height: 800 });
+  const win = new BaseWindow({
+    ...bounds,
+    center: bounds.x === undefined,
+    minWidth: 480,
+    minHeight: 360,
+    frame: false,
+    title: record.name,
+    backgroundColor: GROUND,
+  });
+  windowState.track(win);
+
+  const page = new WebContentsView({
+    webPreferences: {
+      preload: preload('page'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: true,
+    },
+  });
+  const bars = new WebContentsView({
+    webPreferences: { preload: preload('bars'), sandbox: true, contextIsolation: true },
+  });
+  bars.setBackgroundColor(GROUND);
+  win.contentView.addChildView(page);
+  win.contentView.addChildView(bars);
+
+  const wc = page.webContents;
+  const state = { find: false, outside: false, fullscreen: false, lastInScope: record.startURL, click: null, prompt: null };
+
+  function layout() {
+    const { width, height } = win.getContentBounds();
+    const top = state.fullscreen ? 0 : (state.find ? FIND_HEIGHT : 0) + (state.outside ? OUTSIDE_HEIGHT : 0);
+    bars.setVisible(top > 0);
+    bars.setBounds({ x: 0, y: 0, width, height: top });
+    page.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) });
+    state.prompt?.setBounds({ x: 0, y: 0, width, height });
+  }
+
+  function sendBars() {
+    bars.webContents.send('bars:state', { find: state.find, outside: state.outside });
+    layout();
+  }
+
+  function updateOutside(raw) {
+    const url = parse(raw);
+    if (!url || PASSTHROUGH_SCHEMES.has(url.protocol)) return;
+    const outside = !isInScope(record, raw);
+    if (!outside) state.lastInScope = raw;
+    else bars.webContents.send('outside:url', { url: raw, canGoBack: wc.navigationHistory.canGoBack() });
+    if (outside !== state.outside) {
+      state.outside = outside;
+      sendBars();
+    }
+  }
+
+  function returnToApp() {
+    const history = wc.navigationHistory;
+    const entries = history.getAllEntries();
+    for (let i = history.getActiveIndex() - 1; i >= 0; i--) {
+      if (isInScope(record, entries[i].url)) return history.goToIndex(i);
+    }
+    wc.loadURL(state.lastInScope);
+  }
+
+  function guardNavigation(event, redirect) {
+    if (!event.isMainFrame) return;
+    const clicked = state.click?.url === event.url && Date.now() - state.click.at < CLICK_WINDOW_MS;
+    if (!redirect) state.click = null;
+    const url = parse(event.url);
+    if (!url || PASSTHROUGH_SCHEMES.has(url.protocol)) return;
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      event.preventDefault();
+      openExternal(event.url);
+      return;
+    }
+    if (isInScope(record, event.url)) return;
+    if (!redirect && clicked && record.outOfScopeBehavior === 'browser') {
+      event.preventDefault();
+      openExternal(event.url);
+    }
+  }
+
+  function closeFind() {
+    wc.stopFindInPage('clearSelection');
+    state.find = false;
+    sendBars();
+    wc.focus();
+  }
+
+  function showPrompt(message, value) {
+    return new Promise((resolve) => {
+      const view = new WebContentsView({
+        webPreferences: { preload: preload('prompt'), sandbox: true, contextIsolation: true },
+      });
+      view.setBackgroundColor('#00000000');
+      state.prompt = view;
+      win.contentView.addChildView(view);
+      layout();
+      view.webContents.ipc.once('prompt:done', (_event, answer) => {
+        state.prompt = null;
+        win.contentView.removeChildView(view);
+        view.webContents.close();
+        wc.focus();
+        resolve(typeof answer === 'string' ? answer : null);
+      });
+      view.webContents.once('did-finish-load', () => {
+        view.webContents.send('prompt:show', { title: record.name, message, value });
+        view.webContents.focus();
+      });
+      view.webContents.loadFile(ui('prompt', 'index.html'));
+    });
+  }
+
+  wc.setWindowOpenHandler(({ url }) => {
+    if (url !== 'about:blank') openExternal(url);
+    return { action: 'deny' };
+  });
+  wc.on('will-navigate', (event) => guardNavigation(event, false));
+  wc.on('will-redirect', (event) => guardNavigation(event, true));
+  wc.on('did-navigate', (_event, url) => updateOutside(url));
+  wc.on('did-navigate-in-page', (_event, url, isMainFrame) => isMainFrame && updateOutside(url));
+  wc.on('will-prevent-unload', (event) => event.preventDefault());
+  wc.on('before-mouse-event', (event, mouse) => {
+    if (mouse.button === 'back' || mouse.button === 'forward') event.preventDefault();
+  });
+  wc.on('found-in-page', (_event, result) => {
+    bars.webContents.send('find:result', { active: result.activeMatchOrdinal, matches: result.matches });
+  });
+  wc.on('enter-html-full-screen', () => {
+    state.fullscreen = true;
+    layout();
+  });
+  wc.on('leave-html-full-screen', () => {
+    state.fullscreen = false;
+    layout();
+  });
+  wc.ipc.on('page:click', (_event, url) => {
+    state.click = { url, at: Date.now() };
+  });
+  wc.ipc.on('page:prompt', (event, message, value) => {
+    showPrompt(message, value).then((answer) => {
+      event.returnValue = answer;
+    });
+  });
+  contextMenu.attach(wc, { openExternal });
+  contextMenu.attach(bars.webContents);
+
+  const barsIpc = bars.webContents.ipc;
+  barsIpc.on('find:query', (_event, query) => {
+    if (query) wc.findInPage(query, { findNext: true });
+    else wc.stopFindInPage('clearSelection');
+  });
+  barsIpc.on('find:step', (_event, query, backwards) => {
+    if (query) wc.findInPage(query, { forward: !backwards, findNext: false });
+  });
+  barsIpc.on('find:close', closeFind);
+  barsIpc.on('outside:back', () => wc.navigationHistory.canGoBack() && wc.navigationHistory.goBack());
+  barsIpc.on('outside:browser', () => {
+    openExternal(wc.getURL());
+    returnToApp();
+  });
+  barsIpc.on('outside:return', returnToApp);
+
+  win.on('resize', layout);
+  win.on('enter-full-screen', layout);
+  win.on('leave-full-screen', layout);
+  win.on('closed', () => {
+    wc.close();
+    bars.webContents.close();
+  });
+
+  bars.webContents.loadFile(ui('bars', 'index.html'));
+  wc.loadURL(record.startURL);
+  layout();
+  wc.focus();
+
+  return {
+    window: win,
+    showFind() {
+      state.find = true;
+      sendBars();
+      bars.webContents.focus();
+      bars.webContents.send('find:focus');
+    },
+    back: () => wc.navigationHistory.canGoBack() && wc.navigationHistory.goBack(),
+    forward: () => wc.navigationHistory.canGoForward() && wc.navigationHistory.goForward(),
+    home: () => wc.loadURL(record.startURL),
+    reload: () => wc.reload(),
+    hardReload: () => wc.reloadIgnoringCache(),
+    copyURL: () => wc.getURL() && clipboard.writeText(wc.getURL()),
+    openInBrowser: () => openExternal(wc.getURL()),
+    zoom(direction) {
+      const factor = direction === 0 ? 1 : wc.getZoomFactor() + direction * ZOOM_STEP;
+      wc.setZoomFactor(Math.min(3, Math.max(0.5, Math.round(factor * 10) / 10)));
+    },
+    toggleDevTools: () => wc.toggleDevTools(),
+    fill: () => win.setBounds(screen.getDisplayMatching(win.getBounds()).workArea, true),
+    center: () => win.center(),
+  };
+}
+
+module.exports = { openHost };

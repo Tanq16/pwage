@@ -1,4 +1,4 @@
-.build/
-.swiftpm/
 build/
+node_modules/
+src/ui/vendor/
 .DS_Store
