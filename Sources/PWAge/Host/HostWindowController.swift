@@ -19,6 +19,7 @@ final class HostWindowController: NSWindowController, WKNavigationDelegate, WKUI
         let config = WKWebViewConfiguration()
         config.websiteDataStore = WKWebsiteDataStore(forIdentifier: app.id)
         config.mediaTypesRequiringUserActionForPlayback = []
+        config.allowsInlinePredictions = false
         config.preferences.inactiveSchedulingPolicy = .none
         config.preferences.isElementFullscreenEnabled = true
         config.preferences.setFeature("PreferPageRenderingUpdatesNear60FPSEnabled", enabled: false)
