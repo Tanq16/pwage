@@ -20,17 +20,9 @@ async function run(cmd, args) {
 
 const managerBundle = () => path.resolve(process.execPath, '..', '..', '..');
 
-function realpath(file) {
-  try {
-    return fs.realpathSync(file);
-  } catch {
-    return file;
-  }
-}
-
 function installBlocker() {
-  const parent = path.dirname(realpath(managerBundle()));
-  if (INSTALL_ROOTS.some((root) => realpath(root) === parent)) return null;
+  const parent = path.dirname(fs.realpathSync(managerBundle()));
+  if (INSTALL_ROOTS.some((root) => sameFile(root, parent))) return null;
   return 'Move PWAge to the Applications folder and open it from there to install apps.';
 }
 
@@ -38,12 +30,14 @@ function sanitizeBundleName(name) {
   return name.replace(INVALID_NAME, ' ').trim() || 'WebApp';
 }
 
+const fileKey = (name) => name.normalize('NFC').toLowerCase();
+
 function uniqueBundleName(name, excludingId = null) {
   const base = sanitizeBundleName(name);
-  const taken = new Set(registry.loadAll().filter((app) => app.id !== excludingId).map((app) => app.bundleName.toLowerCase()));
-  if (!taken.has(base.toLowerCase())) return base;
+  const taken = new Set(registry.loadAll().filter((app) => app.id !== excludingId).map((app) => fileKey(app.bundleName)));
+  if (!taken.has(fileKey(base))) return base;
   let n = 2;
-  while (taken.has(`${base} ${n}`.toLowerCase())) n++;
+  while (taken.has(fileKey(`${base} ${n}`))) n++;
   return `${base} ${n}`;
 }
 
@@ -53,13 +47,25 @@ async function isRunning(app) {
 
 const iconFile = (bundle) => path.join(bundle, 'Contents', 'Resources', 'AppIcon.icns');
 
+const iconCache = new Map();
+
 async function iconDataURL(app) {
   const icns = iconFile(registry.bundlePath(app));
-  if (!fs.existsSync(icns)) return null;
+  let stat;
+  try {
+    stat = fs.statSync(icns);
+  } catch {
+    return null;
+  }
+  const version = `${stat.ino}:${stat.mtimeMs}`;
+  const cached = iconCache.get(icns);
+  if (cached?.version === version) return cached.url;
   const png = path.join(os.tmpdir(), `pwage-icon-${crypto.randomUUID()}.png`);
   try {
     await run('/usr/bin/sips', ['-s', 'format', 'png', '-Z', '128', icns, '--out', png]);
-    return `data:image/png;base64,${fs.readFileSync(png).toString('base64')}`;
+    const url = `data:image/png;base64,${fs.readFileSync(png).toString('base64')}`;
+    iconCache.set(icns, { version, url });
+    return url;
   } catch {
     return null;
   } finally {
@@ -99,7 +105,6 @@ async function build(app, icns, previousBundle = null) {
       ['CFBundleName', app.name],
       ['CFBundleDisplayName', app.name],
       ['CFBundleIconFile', 'AppIcon'],
-      ['PWAgeAppID', app.id],
     ]) {
       await run('/usr/bin/plutil', ['-replace', key, '-string', value, plist]);
     }
