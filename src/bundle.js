@@ -77,6 +77,15 @@ function existingIcon(app, previousBundle = null) {
   return null;
 }
 
+function sameFile(a, b) {
+  try {
+    const [x, y] = [fs.statSync(a), fs.statSync(b)];
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch {
+    return false;
+  }
+}
+
 async function build(app, icns, previousBundle = null) {
   const dest = registry.bundlePath(app);
   const staging = path.join(registry.appsDir, `.${app.bundleName}-${crypto.randomUUID()}.app`);
@@ -103,7 +112,7 @@ async function build(app, icns, previousBundle = null) {
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
-  if (previousBundle && previousBundle !== dest) fs.rmSync(previousBundle, { recursive: true, force: true });
+  if (previousBundle && !sameFile(previousBundle, dest)) fs.rmSync(previousBundle, { recursive: true, force: true });
   const now = new Date();
   fs.utimesSync(dest, now, now);
 }
