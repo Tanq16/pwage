@@ -10,16 +10,11 @@
 
 PWAge is a minimal macOS host for web apps. It shows only the app's content, so a web app runs like a native, near full-screen app with nothing around it to distract.
 
-Every app PWAge installs runs with:
-
-- No browser extensions.
-- No tabs, address bar, or other browser controls.
-- No window borders, title bar, or traffic lights. Window controls live in the macOS menu bar.
-- No browser shortcuts or gestures that navigate away, such as Backspace, Cmd+Left, a two-finger swipe, or the mouse back button.
-- No manifest or service worker needed to install a site.
+It is not a browser: installed apps have no extensions, tabs, address bar, title bar, or traffic lights.
 
 ## Features
 
+- **No accidental navigation**: Backspace, Cmd+Left, a two-finger swipe, and the mouse back button never leave the page.
 - **Standalone apps**: every install is a real `.app` bundle in `~/Applications/PWAgeApps/` with its own bundle ID and icon, so it shows up in the Dock, Cmd+Tab, and Spotlight.
 - **Chromium engine**: each app runs on its own copy of Chromium through Electron.
 - **Isolated storage**: each app keeps its own cookies, logins, and site data.
@@ -29,7 +24,26 @@ Every app PWAge installs runs with:
 - **Out-of-scope links**: same-tab links that leave the app either show an in-app bar or open in the default browser, chosen per app.
 - **Background audio**: apps keep running and playing media when they are hidden or minimized.
 - **Local servers**: `localhost`, `.local` hosts, LAN IPs, and plain `http://` URLs work, and a bare host defaults to `http://`.
-- **Manifest import**: the app name and icon come from the site's web manifest, with a monogram icon as the fallback.
+- **Manifest import**: the app name and icon come from the site's web manifest, with a monogram icon as the fallback. A site with no manifest or service worker still installs.
+
+## Screenshots
+
+<details>
+<summary>Click to expand</summary>
+
+### Manager
+
+| Desktop |
+| :---: |
+| <img src=".github/assets/manager.png" alt="Manager desktop" width="100%" /> |
+
+### Installed app
+
+| Desktop |
+| :---: |
+| <img src=".github/assets/app-bar.png" alt="Installed app desktop" width="100%" /> |
+
+</details>
 
 ## Install
 
