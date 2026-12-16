@@ -26,15 +26,16 @@ function renderInstallButton(busy) {
     host.innerHTML = ui.button(busy ? 'Installing' : 'Install', { icon: busy ? 'loader-circle' : 'download', spin: busy, variant: 'primary', type: 'submit', disabled: busy });
     urlInput.disabled = busy;
     ui.icons(host);
+    ui.cursor.resolveAt();
 }
 
 function row(app) {
     const behavior = BEHAVIORS.find((b) => b.value === app.outOfScopeBehavior) ?? BEHAVIORS[0];
-    const icon = app.icon ? `<img src="${app.icon}" alt="" draggable="false" class="size-10 shrink-0">` : ui.avatar(app.name, 'mauve', 'size-10 text-[16px]');
+    const icon = app.icon ? `<img src="${ui.esc(app.icon)}" alt="" draggable="false" class="size-10 shrink-0">` : ui.avatar(app.name, 'mauve', 'size-10 text-[16px]');
     return `<li data-id="${ui.esc(app.id)}" class="group flex items-center gap-3 rounded-2xl px-3 py-2.5 transition-colors hover:bg-surface0/50">
         ${icon}
         <div class="min-w-0 flex-1">
-            <p class="${ui.cls.rowText} text-sm font-medium text-text">${ui.esc(app.name)}</p>
+            <p data-tip="${ui.esc(app.name)}" data-tip-truncate class="${ui.cls.rowText} text-sm font-medium text-text">${ui.esc(app.name)}</p>
             <p data-tip="${ui.esc(app.startURL)}" data-tip-truncate class="truncate font-mono text-xs text-overlay1">${ui.esc(app.startURL)}</p>
         </div>
         <span class="max-md:hidden">${ui.chip(behavior.label, { icon: behavior.icon })}</span>
@@ -52,6 +53,7 @@ function renderList() {
         ? `<ul data-scroll="lane" class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-2">${state.apps.map(row).join('')}</ul>`
         : ui.empty({ icon: 'app-window', title: 'No apps installed', hint: 'Paste a site URL above and press Install.' });
     ui.icons(list);
+    ui.cursor.resolveAt();
 }
 
 function report(result) {
@@ -160,5 +162,14 @@ ui.caret.init();
 renderInstallButton(false);
 ui.icons(view);
 urlInput.focus();
-window.addEventListener('focus', refresh);
+let stale = false;
+window.addEventListener('focus', () => {
+    if (ui.modal.stack.length) stale = true;
+    else refresh();
+});
+document.addEventListener('ui-overlay-close', () => {
+    if (!stale || ui.modal.stack.length) return;
+    stale = false;
+    refresh();
+});
 refresh();

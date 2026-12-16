@@ -1,4 +1,6 @@
 ui.initDelegation();
+ui.tooltip.init();
+ui.initScrollObserver();
 
 pwage.onShow(({ title, message, value }) => {
     let answered = false;
