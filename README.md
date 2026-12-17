@@ -18,7 +18,7 @@ It is not a browser: installed apps have no extensions, tabs, address bar, title
 - **Standalone apps**: every install is a real `.app` bundle in `~/Applications/PWAgeApps/` with its own bundle ID and icon, so it shows up in the Dock, Cmd+Tab, and Spotlight.
 - **Chromium engine**: each app runs on its own copy of Chromium through Electron.
 - **Isolated storage**: each app keeps its own cookies, logins, and site data.
-- **Find in page**: Cmd+F opens a find bar. Return and Shift+Return step through matches, and Escape closes it.
+- **Find in page**: Cmd+F opens a find box that floats over the page's top-right corner. Return and Shift+Return step through matches, and Escape closes it.
 - **macOS text input**: text replacements, spelling suggestions, and the clipboard work in page text fields.
 - **Link routing**: new-tab links, `window.open`, and Cmd+click open in the default browser.
 - **Out-of-scope links**: same-tab links that leave the app either show an in-app bar or open in the default browser, chosen per app.

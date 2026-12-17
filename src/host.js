@@ -5,7 +5,9 @@ const { isInScope, parse } = require('./scope');
 const contextMenu = require('./context-menu');
 const windowState = require('./window-state');
 
+const FIND_WIDTH = 320;
 const FIND_HEIGHT = 40;
+const FIND_INSET = 12;
 const OUTSIDE_HEIGHT = 40;
 const ZOOM_STEP = 0.1;
 const CLICK_WINDOW_MS = 3000;
@@ -68,25 +70,27 @@ function openHost(record) {
   const bars = new WebContentsView({
     webPreferences: { preload: preload('bars'), sandbox: true, contextIsolation: true },
   });
+  const find = new WebContentsView({
+    webPreferences: { preload: preload('find'), sandbox: true, contextIsolation: true },
+  });
   bars.setBackgroundColor(GROUND);
+  find.setBackgroundColor('#00000000');
   win.contentView.addChildView(page);
   win.contentView.addChildView(bars);
+  win.contentView.addChildView(find);
 
   const wc = page.webContents;
   const state = { find: false, outside: false, fullscreen: false, lastInScope: record.startURL, click: null, clicked: false, prompt: null };
 
   function layout() {
     const { width, height } = win.getContentBounds();
-    const top = state.fullscreen ? 0 : (state.find ? FIND_HEIGHT : 0) + (state.outside ? OUTSIDE_HEIGHT : 0);
+    const top = !state.fullscreen && state.outside ? OUTSIDE_HEIGHT : 0;
     bars.setVisible(top > 0);
     bars.setBounds({ x: 0, y: 0, width, height: top });
     page.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) });
+    find.setVisible(state.find && !state.fullscreen);
+    find.setBounds({ x: width - FIND_WIDTH - FIND_INSET, y: top + FIND_INSET, width: FIND_WIDTH, height: FIND_HEIGHT });
     state.prompt?.setBounds({ x: 0, y: 0, width, height });
-  }
-
-  function sendBars() {
-    bars.webContents.send('bars:state', { find: state.find, outside: state.outside });
-    layout();
   }
 
   function updateOutside(raw) {
@@ -97,7 +101,7 @@ function openHost(record) {
     else bars.webContents.send('outside:url', { url: raw, canGoBack: wc.navigationHistory.canGoBack() });
     if (outside !== state.outside) {
       state.outside = outside;
-      sendBars();
+      layout();
     }
   }
 
@@ -136,7 +140,7 @@ function openHost(record) {
   function closeFind() {
     wc.stopFindInPage('clearSelection');
     state.find = false;
-    sendBars();
+    layout();
     wc.focus();
   }
 
@@ -177,7 +181,7 @@ function openHost(record) {
     if (mouse.button === 'back' || mouse.button === 'forward') event.preventDefault();
   });
   wc.on('found-in-page', (_event, result) => {
-    bars.webContents.send('find:result', { active: result.activeMatchOrdinal, matches: result.matches });
+    find.webContents.send('find:result', { active: result.activeMatchOrdinal, matches: result.matches });
   });
   wc.on('enter-html-full-screen', () => {
     state.fullscreen = true;
@@ -199,16 +203,19 @@ function openHost(record) {
   });
   contextMenu.attach(wc, { openExternal: (url) => openExternal(url, true) });
   contextMenu.attach(bars.webContents);
+  contextMenu.attach(find.webContents);
 
-  const barsIpc = bars.webContents.ipc;
-  barsIpc.on('find:query', (_event, query) => {
+  const findIpc = find.webContents.ipc;
+  findIpc.on('find:query', (_event, query) => {
     if (query) wc.findInPage(query, { findNext: true });
     else wc.stopFindInPage('clearSelection');
   });
-  barsIpc.on('find:step', (_event, query, backwards) => {
+  findIpc.on('find:step', (_event, query, backwards) => {
     if (query) wc.findInPage(query, { forward: !backwards, findNext: false });
   });
-  barsIpc.on('find:close', closeFind);
+  findIpc.on('find:close', closeFind);
+
+  const barsIpc = bars.webContents.ipc;
   barsIpc.on('outside:back', () => wc.navigationHistory.canGoBack() && wc.navigationHistory.goBack());
   barsIpc.on('outside:browser', () => {
     openExternal(wc.getURL());
@@ -222,9 +229,11 @@ function openHost(record) {
   win.on('closed', () => {
     wc.close();
     bars.webContents.close();
+    find.webContents.close();
   });
 
   bars.webContents.loadFile(ui('bars', 'index.html'));
+  find.webContents.loadFile(ui('find', 'index.html'));
   wc.loadURL(record.startURL);
   layout();
   wc.focus();
@@ -233,9 +242,9 @@ function openHost(record) {
     window: win,
     showFind() {
       state.find = true;
-      sendBars();
-      bars.webContents.focus();
-      bars.webContents.send('find:focus');
+      layout();
+      find.webContents.focus();
+      find.webContents.send('find:focus');
     },
     back: () => wc.navigationHistory.canGoBack() && wc.navigationHistory.goBack(),
     forward: () => wc.navigationHistory.canGoForward() && wc.navigationHistory.goForward(),
