@@ -3,7 +3,7 @@ const BEHAVIORS = [
     { value: 'browser', label: 'Open in default browser', icon: 'external-link' },
 ];
 
-const state = { apps: [] };
+const state = { apps: [], reinstalling: false };
 const view = document.getElementById('view');
 
 view.innerHTML = `<section class="${ui.cls.panel} flex h-full min-h-0 flex-col">
@@ -48,7 +48,16 @@ function row(app) {
     </li>`;
 }
 
+const reinstallAllHost = document.getElementById('reinstall-all');
+
+function renderReinstallAll() {
+    reinstallAllHost.innerHTML = ui.iconButton('refresh-cw', { tip: 'Reinstall all apps with this version of PWAge', action: 'reinstall-all', spin: state.reinstalling, disabled: state.reinstalling || !state.apps.length, attrs: 'data-tip-side="bottom"' });
+    ui.icons(reinstallAllHost);
+    ui.cursor.resolveAt();
+}
+
 function renderList() {
+    renderReinstallAll();
     list.innerHTML = state.apps.length
         ? `<ul data-scroll="lane" class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-2">${state.apps.map(row).join('')}</ul>`
         : ui.empty({ icon: 'app-window', title: 'No apps installed', hint: 'Paste a site URL above and press Install.' });
@@ -94,6 +103,15 @@ ui.on('open', async (b) => report(await busy(pwage.open(idOf(b)))));
 
 ui.on('reinstall', async (b) => {
     report(await busy(pwage.reinstall(idOf(b))));
+    await refresh();
+});
+
+ui.on('reinstall-all', async () => {
+    state.reinstalling = true;
+    renderReinstallAll();
+    report(await busy(pwage.reinstallAll()));
+    state.reinstalling = false;
+    renderReinstallAll();
     await refresh();
 });
 

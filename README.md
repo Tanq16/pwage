@@ -65,7 +65,7 @@ make dmg       # builds build/PWAge.dmg
 
 ## Usage
 
-Open PWAge, paste a URL, and press Install. Each installed app has Open, Edit, Reinstall, and Uninstall, and the folder button opens `PWAgeApps`. Double-clicking an app also opens it.
+Open PWAge, paste a URL, and press Install. Each installed app has Open, Edit, Reinstall, and Uninstall. The header's reinstall button reinstalls every app, and the folder button opens `PWAgeApps`. Double-clicking an app also opens it.
 
 Edit changes how an app behaves:
 
@@ -96,8 +96,8 @@ Back and Forward are in the View menu without shortcuts. Windows move and resize
 ## Notes
 
 - **Install location**: PWAge installs apps only while it runs from `/Applications` or `~/Applications`, because each app is an APFS clone of PWAge that takes almost no extra disk space.
-- **Updating PWAge**: each installed app is a copy of PWAge from when it was last built. After updating PWAge, press Reinstall on each app to move it to the new version, keeping its settings and site data.
-- **Running apps**: Edit, Reinstall, and Uninstall ask you to quit the app first.
+- **Updating PWAge**: each installed app is a copy of PWAge from when it was last built. After updating PWAge, press the header's reinstall button to move every app to the new version, keeping its settings and site data.
+- **Running apps**: Edit, Reinstall, and Uninstall ask you to quit the app first. Reinstalling every app skips the ones still running and names them.
 - **Uninstalling an app**: Uninstall removes the bundle, its manager entry, and its cookies and site data.
 - **Memory**: every open app runs its own Chromium processes.
 - **Downloads**: files go to `~/Downloads`, and a name that already exists gets a numbered suffix.
