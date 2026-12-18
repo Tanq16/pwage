@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>find</title>
+    <link rel="stylesheet" href="../vendor/css/inter.css">
+    <link rel="stylesheet" href="../vendor/css/tailwind.css">
+    <script src="../theme.js"></script>
+    <script src="../vendor/js/icons.js"></script>
+</head>
+<body class="bg-transparent text-subtext0 h-dvh overflow-hidden font-sans antialiased select-none accent-mauve [-webkit-tap-highlight-color:transparent]">
+    <section class="flex h-full items-center rounded-full bg-mantle p-1 ring-2 ring-mauve ring-inset">
+        <span class="relative flex flex-1">
+            <i data-icon="search" class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-mauve"></i>
+            <input id="find-input" type="search" name="find" data-name="find" placeholder="Find on page" spellcheck="false" autocomplete="off" class="h-8 w-full rounded-full bg-surface0 pr-24 pl-9 text-sm text-text placeholder:text-overlay0 outline-none select-text transition-shadow focus:ring-2 focus:ring-mauve/40 pointer-coarse:text-[16px] [&::-webkit-search-cancel-button]:appearance-none">
+            <span id="find-count" class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-overlay1 tabular-nums"></span>
+        </span>
+    </section>
+    <script src="../ui.js"></script>
+    <script src="find.js"></script>
+</body>
+</html>
