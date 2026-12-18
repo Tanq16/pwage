@@ -105,6 +105,29 @@ async function reinstall(id) {
   return { message: `Reinstalled ${record.name}` };
 }
 
+async function reinstallAll() {
+  const blocker = bundle.installBlocker();
+  if (blocker) throw new Error(blocker);
+  const records = sorted();
+  const running = [];
+  const failed = [];
+  for (const record of records) {
+    try {
+      if (await bundle.isRunning(record)) running.push(record.name);
+      else await rebuild(record);
+    } catch (err) {
+      failed.push(`${record.name} failed: ${err.message}`);
+    }
+  }
+  const done = records.length - running.length - failed.length;
+  const apps = (n) => `${n} app${n === 1 ? '' : 's'}`;
+  if (!running.length && !failed.length) return { message: `Reinstalled ${apps(done)}` };
+  const notes = [`Reinstalled ${done} of ${apps(records.length)}.`];
+  if (running.length) notes.push(`Quit ${running.join(', ')} to reinstall ${running.length === 1 ? 'it' : 'them'}.`);
+  notes.push(...failed.map((f) => `${f}.`));
+  throw new Error(notes.join(' '));
+}
+
 async function uninstall(id) {
   const record = lookup(id);
   await refuseWhileRunning(record, 'uninstalling');
@@ -153,6 +176,7 @@ function openManager() {
   handle(wc.ipc, 'apps:open', open);
   handle(wc.ipc, 'apps:save', save);
   handle(wc.ipc, 'apps:reinstall', reinstall);
+  handle(wc.ipc, 'apps:reinstall-all', reinstallAll);
   handle(wc.ipc, 'apps:uninstall', uninstall);
   handle(wc.ipc, 'apps:folder', openFolder);
 
