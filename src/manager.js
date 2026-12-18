@@ -7,6 +7,7 @@ const bundle = require('./bundle');
 const manifest = require('./manifest');
 const { makeIcns } = require('./icon');
 const contextMenu = require('./context-menu');
+const { isInScope, parse } = require('./scope');
 const windowState = require('./window-state');
 
 const BEHAVIORS = new Set(['bar', 'browser']);
@@ -23,10 +24,10 @@ function lookup(id) {
   return record;
 }
 
-async function rebuild(record, { icns = null, previousBundle = null } = {}) {
+async function rebuild(record, { previousBundle = null } = {}) {
   const blocker = bundle.installBlocker();
   if (blocker) throw new Error(blocker);
-  const icon = icns ?? bundle.existingIcon(record, previousBundle) ?? (await makeIcns([], record.name));
+  const icon = bundle.existingIcon(record, previousBundle) ?? (await makeIcns([], record.name));
   await bundle.build(record, icon, previousBundle);
 }
 
@@ -62,6 +63,13 @@ async function open(id) {
   return {};
 }
 
+function hostEntry(raw) {
+  const dot = raw.startsWith('.') ? '.' : '';
+  const rest = raw.slice(dot.length);
+  const url = parse(/^[a-z][a-z\d+.-]*:\/\//i.test(rest) ? rest : `https://${rest}`);
+  return url?.hostname ? `${dot}${url.hostname}` : null;
+}
+
 function validate(fields) {
   const name = String(fields.name ?? '').trim();
   if (!name) return { field: 'name', message: 'Name cannot be empty.' };
@@ -69,7 +77,11 @@ function validate(fields) {
   if (!startURL) return { field: 'startURL', message: 'Start URL must be a valid http or https URL.' };
   const scopeURL = manifest.normalizeInputURL(fields.scopeURL);
   if (!scopeURL) return { field: 'scopeURL', message: 'Scope URL must be a valid http or https URL.' };
-  const allowedHosts = String(fields.allowedHosts ?? '').split(',').map((h) => h.trim()).filter(Boolean);
+  const entries = String(fields.allowedHosts ?? '').split(',').map((h) => h.trim()).filter(Boolean);
+  const allowedHosts = entries.map(hostEntry);
+  const bad = entries.find((_, i) => !allowedHosts[i]);
+  if (bad) return { field: 'allowedHosts', message: `${bad} is not a host name.` };
+  if (!isInScope({ scopeURL, allowedHosts }, startURL)) return { field: 'scopeURL', message: 'Scope URL must include the Start URL.' };
   const outOfScopeBehavior = BEHAVIORS.has(fields.outOfScopeBehavior) ? fields.outOfScopeBehavior : 'bar';
   return { values: { name, startURL, scopeURL, allowedHosts, outOfScopeBehavior } };
 }

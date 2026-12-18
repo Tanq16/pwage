@@ -68,7 +68,7 @@ function defaultName(raw) {
 
 function extractTitle(html) {
   const match = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const title = match && decodeEntities(match[1]).trim();
+  const title = match && decodeEntities(match[1]).replace(/\s+/g, ' ').trim();
   return title || null;
 }
 
@@ -125,7 +125,7 @@ async function fetchMetadata(raw) {
   const manifestURL = manifestHref && resolve(manifestHref, resolved);
   const manifest = manifestURL ? await readManifest(manifestURL) : null;
   if (manifest && typeof manifest === 'object') {
-    const name = String(manifest.short_name ?? manifest.name ?? '').trim();
+    const name = String(manifest.short_name ?? manifest.name ?? '').replace(/\s+/g, ' ').trim();
     if (name) meta.name = name;
     const start = typeof manifest.start_url === 'string' && resolve(manifest.start_url, manifestURL);
     if (start && new URL(start).origin === new URL(resolved).origin) meta.startURL = start;
