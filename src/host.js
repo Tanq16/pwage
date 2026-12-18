@@ -186,6 +186,7 @@ function openHost(record) {
   wc.on('enter-html-full-screen', () => {
     state.fullscreen = true;
     layout();
+    wc.focus();
   });
   wc.on('leave-html-full-screen', () => {
     state.fullscreen = false;
@@ -241,6 +242,7 @@ function openHost(record) {
   return {
     window: win,
     showFind() {
+      if (state.fullscreen) return;
       state.find = true;
       layout();
       find.webContents.focus();
