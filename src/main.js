@@ -22,6 +22,7 @@ const record = resolveRecord();
 app.commandLine.appendSwitch('use-mock-keychain');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-http-cache');
 app.userAgentFallback = app.userAgentFallback
   .replace(/ Electron\/\S+/, '')
   .replace(/\(KHTML, like Gecko\) .*? Chrome\//, '(KHTML, like Gecko) Chrome/');
