@@ -23,6 +23,7 @@ It is not a browser: installed apps have no extensions, tabs, address bar, title
 - **Link routing**: new-tab links, `window.open`, and Cmd+click open in the default browser.
 - **Out-of-scope links**: same-tab links that leave the app either show an in-app bar or open in the default browser, chosen per app.
 - **Background audio**: apps keep running and playing media when they are hidden or minimized.
+- **Microphone**: an app's own pages can record audio, and macOS asks once per app. The page must be on `https://` or `localhost`.
 - **Local servers**: `localhost`, `.local` hosts, LAN IPs, and plain `http://` URLs work, and a bare host defaults to `http://`.
 - **Manifest import**: the app name and icon come from the site's web manifest, with a monogram icon as the fallback. A site with no manifest or service worker still installs.
 
@@ -101,4 +102,4 @@ Back and Forward are in the View menu without shortcuts. Windows move and resize
 - **Uninstalling an app**: Uninstall removes the bundle, its manager entry, and its cookies and site data.
 - **Memory**: every open app runs its own Chromium processes.
 - **Downloads**: files go to `~/Downloads`, and a name that already exists gets a numbered suffix.
-- **Unsupported**: popup-based OAuth logins, browser extensions, notifications, and camera or microphone access.
+- **Unsupported**: popup-based OAuth logins, browser extensions, notifications, and camera access.

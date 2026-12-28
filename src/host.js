@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, BaseWindow, WebContentsView, clipboard, screen, session, shell } = require('electron');
+const { app, BaseWindow, WebContentsView, clipboard, screen, session, shell, systemPreferences } = require('electron');
 const { isInScope, parse } = require('./scope');
 const contextMenu = require('./context-menu');
 const windowState = require('./window-state');
@@ -37,14 +37,24 @@ function downloadPath(suggested) {
   return candidate;
 }
 
-function configureSession(ses) {
-  ses.setPermissionRequestHandler((_wc, permission, callback) => callback(ALLOWED_PERMISSIONS.has(permission)));
-  ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
+function configureSession(ses, record) {
+  const allowsMicrophone = (permission, types, url) =>
+    permission === 'media' && types?.length === 1 && types[0] === 'audio' && isInScope(record, url);
+
+  ses.setPermissionRequestHandler((_wc, permission, callback, details) => {
+    if (allowsMicrophone(permission, details.mediaTypes, details.requestingUrl)) {
+      systemPreferences.askForMediaAccess('microphone').then(callback, () => callback(false));
+      return;
+    }
+    callback(ALLOWED_PERMISSIONS.has(permission));
+  });
+  ses.setPermissionCheckHandler((_wc, permission, _origin, details) =>
+    ALLOWED_PERMISSIONS.has(permission) || allowsMicrophone(permission, [details.mediaType], details.requestingUrl));
   ses.on('will-download', (_event, item) => item.setSavePath(downloadPath(item.getFilename())));
 }
 
 function openHost(record) {
-  configureSession(session.defaultSession);
+  configureSession(session.defaultSession, record);
 
   const bounds = windowState.load({ width: 1200, height: 800 });
   const win = new BaseWindow({
